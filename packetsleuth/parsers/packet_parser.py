@@ -229,6 +229,10 @@ def _application_fields(view: LayerView) -> tuple[tuple[Protocol, ...], dict[str
         return (*view.layers, Protocol.DNS), {
             "dns_query": dns.query_name,
             "dns_response": dns.response_summary,
+            "dns_query_type": dns.query_type,
+            "dns_rcode": dns.rcode,
+            "dns_answer_type": dns.answer_type,
+            "dns_answer_ttl": dns.answer_ttl,
         }
     return view.layers, {}
 

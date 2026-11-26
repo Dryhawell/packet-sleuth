@@ -64,6 +64,10 @@ _PACKET_FIELDS = {
     "tcp_flags",
     "dns_query",
     "dns_response",
+    "dns_query_type",
+    "dns_rcode",
+    "dns_answer_type",
+    "dns_answer_ttl",
     "http_method",
     "http_host",
     "http_path",
@@ -155,6 +159,11 @@ class Packet:
             control flags set.
         dns_query: DNS query name, preserving the observed letter case.
         dns_response: Short DNS response summary, such as an address or code.
+        dns_query_type: Question type, such as A or AAAA.
+        dns_rcode: Response code. ``None`` on a query.
+        dns_answer_type: Type of the first answer. ``None`` when no answer was parsed.
+        dns_answer_ttl: Cache lifetime of the first answer, in seconds. This is
+            not the IP header TTL.
         http_method: Plaintext HTTP method.
         http_host: Host header or equivalent observed host.
         http_path: Request target without a body or userinfo.
@@ -177,6 +186,10 @@ class Packet:
     tcp_flags: frozenset[TcpFlag] | None = None
     dns_query: str | None = None
     dns_response: str | None = None
+    dns_query_type: str | None = None
+    dns_rcode: str | None = None
+    dns_answer_type: str | None = None
+    dns_answer_ttl: int | None = None
     http_method: str | None = None
     http_host: str | None = None
     http_path: str | None = None
@@ -224,6 +237,15 @@ class Packet:
             "dns_response",
             require_optional_text(self.dns_response, "dns_response", max_length=500),
         )
+        dns_query_type = _normalize_dns_type(self.dns_query_type, "dns_query_type")
+        dns_answer_type = _normalize_dns_type(self.dns_answer_type, "dns_answer_type")
+        dns_answer_ttl = _normalize_dns_ttl(self.dns_answer_ttl)
+        if (dns_answer_type is None) != (dns_answer_ttl is None):
+            raise ModelValidationError("dns_answer_type and dns_answer_ttl must be set together")
+        object.__setattr__(self, "dns_query_type", dns_query_type)
+        object.__setattr__(self, "dns_rcode", _normalize_dns_rcode(self.dns_rcode))
+        object.__setattr__(self, "dns_answer_type", dns_answer_type)
+        object.__setattr__(self, "dns_answer_ttl", dns_answer_ttl)
         object.__setattr__(self, "http_method", http_method)
         object.__setattr__(
             self,
@@ -269,6 +291,10 @@ class Packet:
             else [flag.value for flag in sorted(self.tcp_flags, key=lambda item: item.value)],
             "dns_query": self.dns_query,
             "dns_response": self.dns_response,
+            "dns_query_type": self.dns_query_type,
+            "dns_rcode": self.dns_rcode,
+            "dns_answer_type": self.dns_answer_type,
+            "dns_answer_ttl": self.dns_answer_ttl,
             "http_method": self.http_method,
             "http_host": self.http_host,
             "http_path": self.http_path,
@@ -310,6 +336,10 @@ class Packet:
             tcp_flags=_flags_from_payload(payload),
             dns_query=_optional_string(payload, "dns_query"),
             dns_response=_optional_string(payload, "dns_response"),
+            dns_query_type=_optional_string(payload, "dns_query_type"),
+            dns_rcode=_optional_string(payload, "dns_rcode"),
+            dns_answer_type=_optional_string(payload, "dns_answer_type"),
+            dns_answer_ttl=_optional_port(payload, "dns_answer_ttl"),
             http_method=_optional_string(payload, "http_method"),
             http_host=_optional_string(payload, "http_host"),
             http_path=_optional_string(payload, "http_path"),
@@ -358,6 +388,36 @@ def _optional_bool(payload: Mapping[str, object], field_name: str) -> bool | Non
     value = payload[field_name]
     if not isinstance(value, bool):
         raise ModelValidationError(f"{field_name} must be a boolean or null")
+    return value
+
+
+def _normalize_dns_type(value: object, field_name: str) -> str | None:
+    text = require_optional_text(value, field_name, max_length=16)
+    if text is None:
+        return None
+    token = text.upper()
+    if not token.isascii() or not token.isalnum() or not token[0].isalpha():
+        raise ModelValidationError(f"{field_name} must be a DNS type name")
+    return token
+
+
+def _normalize_dns_rcode(value: object) -> str | None:
+    text = require_optional_text(value, "dns_rcode", max_length=16)
+    if text is None:
+        return None
+    token = text.upper()
+    if token in {"NOERROR", "FORMERR", "SERVFAIL", "NXDOMAIN", "NOTIMP", "REFUSED"}:
+        return token
+    if token.startswith("RCODE") and token[5:].isdigit() and 0 <= int(token[5:]) <= 15:
+        return token
+    raise ModelValidationError("dns_rcode must be a DNS response code")
+
+
+def _normalize_dns_ttl(value: object) -> int | None:
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, int) or value < 0 or value > 0xFFFFFFFF:
+        raise ModelValidationError("dns_answer_ttl must be an integer from 0 through 4294967295")
     return value
 
 

@@ -1,9 +1,21 @@
 """Analysis built from normalized packets.
 
-Phase 8 groups TCP and UDP packets into bidirectional flows. DNS statistics
-come later.
+Phase 9 summarizes DNS questions, answers, types, and cache TTLs. HTTP and
+TLS statistics come later.
 """
 
+from packetsleuth.analysis.dns_analyzer import (
+    DNS_NOTE,
+    DNS_TTL_NOTE,
+    NXDOMAIN_NOTE,
+    QUERY_NOTE,
+    DnsAnalysis,
+    DnsNameCount,
+    DnsRcodeCount,
+    DnsTtlObservation,
+    DnsTypeCount,
+    analyze_dns,
+)
 from packetsleuth.analysis.connection_analyzer import (
     CONNECTION_NOTE,
     DURATION_NOTE,
@@ -38,7 +50,11 @@ from packetsleuth.analysis.statistics import (
 __all__ = [
     "ADDRESS_CLASS_NOTE",
     "CONNECTION_NOTE",
+    "DNS_NOTE",
+    "DNS_TTL_NOTE",
     "DURATION_NOTE",
+    "NXDOMAIN_NOTE",
+    "QUERY_NOTE",
     "ORIGINATOR_NOTE",
     "PORT_NOTE",
     "PROTOCOL_NOTE",
@@ -47,6 +63,11 @@ __all__ = [
     "VOLUME_NOTE",
     "AddressClass",
     "ConnectionAnalysis",
+    "DnsAnalysis",
+    "DnsNameCount",
+    "DnsRcodeCount",
+    "DnsTtlObservation",
+    "DnsTypeCount",
     "FlowSummary",
     "IpAddressSummary",
     "IpAnalysis",
@@ -57,6 +78,7 @@ __all__ = [
     "TrafficStatistics",
     "TtlObservation",
     "analyze_connections",
+    "analyze_dns",
     "analyze_ips",
     "analyze_traffic",
     "classify_ip",
