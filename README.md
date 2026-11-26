@@ -4,7 +4,7 @@ PacketSleuth is an offline, defensive network traffic analyzer. It will read PCA
 
 This repository is an educational Blue Team project. It analyzes captures you already have. It does not capture live traffic, decrypt TLS, upload packets, or contact external reputation services.
 
-**Current phase: 8 — connection analysis.** The application can read a capture, summarize traffic, and group TCP and UDP packets into bidirectional flows. DNS statistics, detection, and reports are not implemented yet.
+**Current phase: 9 — DNS analysis.** The application can read a capture, summarize traffic, group flows, and count DNS questions, answers, record types, cache TTLs, and NXDOMAIN responses. HTTP statistics, detection, and reports are not implemented yet.
 
 ## Why this project exists
 
@@ -88,6 +88,7 @@ packet-sleuth/
 │   │   ├── __init__.py
 │   │   ├── ip_analyzer.py
 │   │   ├── connection_analyzer.py
+│   │   ├── dns_analyzer.py
 │   │   └── statistics.py
 │   └── utils/
 │       ├── __init__.py
@@ -105,10 +106,11 @@ packet-sleuth/
     ├── test_http_parser.py
     ├── test_ip_analysis.py
     ├── test_traffic_statistics.py
-    └── test_connections.py
+    ├── test_connections.py
+    └── test_dns_analysis.py
 ```
 
-The reader checks the file header and iterates raw packets. The parser turns each frame into a `Packet` and names a protocol only when its header or payload is present. Traffic statistics and connection grouping read those records. DNS statistics, detection, and the command-line interface are added in their own phases.
+The reader checks the file header and iterates raw packets. The parser turns each frame into a `Packet` and names a protocol only when its header or payload is present. Traffic statistics, connection grouping, and DNS summaries read those records. HTTP statistics, detection, and the command-line interface are added in their own phases.
 
 ## Requirements
 
@@ -228,6 +230,22 @@ for item in summary.flows:
 ```
 
 The two directions of one TCP or UDP conversation share a flow. Endpoint A is the lower address, then the lower port. That order is not the side that started. A TCP originator is recorded only when a packet carries SYN without ACK. A SYN-ACK by itself does not name the other side. UDP uses the same identity and records the earliest observed sender; a UDP flow is not a TCP session. Flag bits are collected together and do not prove that the handshake finished. Duration is the span between the earliest and latest timestamps on the flow. ICMP and headers missing an address or port stay in `skipped_packets`.
+
+## DNS analysis
+
+```python
+from packetsleuth.analysis import analyze_dns
+from packetsleuth.capture import CaptureReader
+from packetsleuth.parsers import parse_frames
+
+with CaptureReader("data/samples/sample.pcap") as capture:
+    summary = analyze_dns(list(parse_frames(capture)))
+print(summary.query_messages, summary.response_messages, summary.nxdomain_ratio)
+for item in summary.query_names:
+    print(item.name, item.message_count)
+```
+
+A message is DNS when its payload has a DNS header and a readable question or answer. Port 53 alone does not make it DNS. Each message contributes its first question and, when present, its first answer. The answer TTL is the cache lifetime in seconds. It is separate from the IP header TTL. Query frequency keeps the spelling seen on query messages. An NXDOMAIN ratio is NXDOMAIN responses divided by all DNS responses. TXT contents are not stored.
 
 ## Testing
 

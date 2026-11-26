@@ -20,7 +20,10 @@ def test_dns_query_on_a_high_port_keeps_the_question_name() -> None:
 
     assert packet.protocol is Protocol.DNS
     assert packet.dns_query == "Example.Test."
+    assert packet.dns_query_type == "A"
     assert packet.dns_response is None
+    assert packet.dns_rcode is None
+    assert packet.dns_answer_ttl is None
     assert packet.destination_port == 5353
 
 
@@ -32,12 +35,16 @@ def test_dns_response_summarizes_the_address_and_rcode() -> None:
         / DNS(
             qr=1,
             qd=DNSQR(qname="example.test", qtype="A"),
-            an=DNSRR(rrname="example.test", type="A", rdata="192.0.2.80"),
+            an=DNSRR(rrname="example.test", type="A", ttl=300, rdata="192.0.2.80"),
         )
     )
     packet = parse_frame(_frame(raw))
 
     assert packet.dns_query == "example.test."
+    assert packet.dns_query_type == "A"
+    assert packet.dns_rcode == "NOERROR"
+    assert packet.dns_answer_type == "A"
+    assert packet.dns_answer_ttl == 300
     assert packet.dns_response is not None
     assert "NOERROR" in packet.dns_response
     assert "192.0.2.80" in packet.dns_response
@@ -53,7 +60,11 @@ def test_nxdomain_does_not_invent_an_address() -> None:
     packet = parse_frame(_frame(raw))
 
     assert packet.dns_response == "NXDOMAIN"
+    assert packet.dns_rcode == "NXDOMAIN"
     assert packet.dns_query == "missing.example."
+    assert packet.dns_query_type == "A"
+    assert packet.dns_answer_type is None
+    assert packet.dns_answer_ttl is None
 
 
 def test_port_53_without_a_dns_message_is_only_udp() -> None:

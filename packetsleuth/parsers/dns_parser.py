@@ -33,10 +33,18 @@ _TYPES = {
 
 @dataclass(frozen=True, slots=True)
 class DnsMetadata:
-    """The question name and a short response summary from one DNS message."""
+    """Facts from one DNS message.
+
+    ``answer_ttl`` is the cache lifetime of the first answer, in seconds.
+    TXT contents are not stored.
+    """
 
     query_name: str | None
     response_summary: str | None
+    query_type: str | None = None
+    rcode: str | None = None
+    answer_type: str | None = None
+    answer_ttl: int | None = None
 
 
 def parse_dns_metadata(payload: bytes, *, length_prefixed: bool) -> DnsMetadata | None:
@@ -87,8 +95,10 @@ def _parse_message(message: bytes) -> DnsMetadata | None:
         offset += 4
 
     answer_summary: str | None = None
+    answer_type: str | None = None
+    answer_ttl: int | None = None
     if is_response and answers:
-        answer_summary, offset = _first_answer(message, offset)
+        answer_summary, answer_type, answer_ttl, offset = _first_answer(message, offset)
         if answer_summary is None and query_name is None:
             return None
 
@@ -98,7 +108,14 @@ def _parse_message(message: bytes) -> DnsMetadata | None:
     summary = None
     if is_response:
         summary = _response_summary(rcode, query_type, answer_summary)
-    return DnsMetadata(query_name=query_name, response_summary=summary)
+    return DnsMetadata(
+        query_name=query_name,
+        response_summary=summary,
+        query_type=None if query_type is None else _type_name(query_type),
+        rcode=_RCODES.get(rcode, f"RCODE{rcode}") if is_response else None,
+        answer_type=answer_type,
+        answer_ttl=answer_ttl,
+    )
 
 
 def _response_summary(rcode: int, query_type: int | None, answer: str | None) -> str:
@@ -112,20 +129,23 @@ def _response_summary(rcode: int, query_type: int | None, answer: str | None) ->
     return text[:500]
 
 
-def _first_answer(message: bytes, offset: int) -> tuple[str | None, int]:
+def _first_answer(message: bytes, offset: int) -> tuple[str | None, str | None, int | None, int]:
     name, offset = _read_name(message, offset)
     if name is None or offset + 10 > len(message):
-        return None, offset
-    rtype, _rclass, _ttl, length = struct.unpack_from("!HHIH", message, offset)
+        return None, None, None, offset
+    rtype, _rclass, ttl, length = struct.unpack_from("!HHIH", message, offset)
     offset += 10
     if length > len(message) - offset:
-        return None, offset
+        return None, None, None, offset
     rdata = message[offset : offset + length]
     offset += length
+    type_name = _type_name(rtype)
     rendered = _render_rdata(rtype, rdata, message)
-    if rendered is None:
-        return _TYPES.get(rtype, f"TYPE{rtype}"), offset
-    return rendered, offset
+    return rendered if rendered is not None else type_name, type_name, ttl, offset
+
+
+def _type_name(rtype: int) -> str:
+    return _TYPES.get(rtype, f"TYPE{rtype}")
 
 
 def _render_rdata(rtype: int, rdata: bytes, message: bytes) -> str | None:
