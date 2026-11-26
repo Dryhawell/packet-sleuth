@@ -4,7 +4,7 @@ PacketSleuth is an offline, defensive network traffic analyzer. It will read PCA
 
 This repository is an educational Blue Team project. It analyzes captures you already have. It does not capture live traffic, decrypt TLS, upload packets, or contact external reputation services.
 
-**Current phase: 6 — IP analysis.** The application can read a capture, normalize headers, and classify IP addresses. It also summarizes IPv4, IPv6, TTL, and fragmentation. Broader traffic statistics, detection, and reports are not implemented yet.
+**Current phase: 7 — traffic statistics.** The application can read a capture, classify IP addresses, and summarize packet volume, protocols, endpoints, ports, and average rate. Connection grouping, detection, and reports are not implemented yet.
 
 ## Why this project exists
 
@@ -86,7 +86,8 @@ packet-sleuth/
 │   │   └── tls_parser.py
 │   ├── analysis/
 │   │   ├── __init__.py
-│   │   └── ip_analyzer.py
+│   │   ├── ip_analyzer.py
+│   │   └── statistics.py
 │   └── utils/
 │       ├── __init__.py
 │       └── logger.py
@@ -101,10 +102,11 @@ packet-sleuth/
     ├── test_packet_parser.py
     ├── test_dns_parser.py
     ├── test_http_parser.py
-    └── test_ip_analysis.py
+    ├── test_ip_analysis.py
+    └── test_traffic_statistics.py
 ```
 
-The reader checks the file header and iterates raw packets. The parser turns each frame into a `Packet` and names a protocol only when its header or payload is present. Statistics, detection, and the command-line interface are added in their own phases.
+The reader checks the file header and iterates raw packets. The parser turns each frame into a `Packet` and names a protocol only when its header or payload is present. Traffic statistics read those records. Connection grouping, detection, and the command-line interface are added in their own phases.
 
 ## Requirements
 
@@ -192,6 +194,22 @@ for item in summary.addresses:
 ```
 
 Each address receives one label: public, private, loopback, link-local, multicast, or reserved. Documentation ranges such as `192.0.2.0/24` are reserved. A private address is not evidence that the traffic is safe, and a public address is not evidence that it is hostile. The observed TTL is the value after routers have decreased it. It is not an operating-system identification. ARP addresses are not counted as IP packets.
+
+## Traffic statistics
+
+```python
+from packetsleuth.analysis import analyze_traffic
+from packetsleuth.capture import CaptureReader
+from packetsleuth.parsers import parse_frames
+
+with CaptureReader("data/samples/sample.pcap") as capture:
+    summary = analyze_traffic(list(parse_frames(capture)), limit=10)
+print(summary.packet_count, summary.byte_count, summary.packet_rate)
+for item in summary.protocols:
+    print(item.protocol.value, item.packet_count, item.byte_count)
+```
+
+Each packet is counted once under its highest identified layer. TCP port 80 stays a port number unless the payload itself is HTTP. Byte totals are observed frame lengths. Packet rate is the average from the earliest timestamp to the latest; a capture with no time span has no rate. Packets without a timestamp remain in the totals and stay out of the rate. ARP protocol addresses stay out of the IP rankings.
 
 ## Testing
 

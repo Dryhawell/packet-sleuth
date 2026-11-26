@@ -1,7 +1,7 @@
 """PacketSleuth — offline network traffic analyzer.
 
-This package is the application core. Phase 6 classifies IP addresses and
-summarizes IPv4, IPv6, TTL, and fragmentation. Traffic statistics and
+This package is the application core. Phase 7 summarizes packet volume,
+protocol mix, endpoints, ports, and average rate. Connection analysis and
 detection arrive in later phases.
 """
 
