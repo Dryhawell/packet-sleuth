@@ -20,8 +20,10 @@ def _tcp(payload: bytes, dport: int = 8080, flags: str = "PA") -> Ether:
 
 def test_http_request_keeps_method_host_and_path_but_not_secrets() -> None:
     payload = (
-        "GET /reports/index.html HTTP/1.1\r\n"
+        f"GET /reports/index.html?session={SECRET} HTTP/1.1\r\n"
         "Host: files.example\r\n"
+        "User-Agent: PacketSleuth/0.1\r\n"
+        "Content-Type: text/html; charset=utf-8\r\n"
         f"Cookie: session={SECRET}\r\n"
         f"Authorization: Bearer {SECRET}\r\n"
         "\r\n"
@@ -32,11 +34,21 @@ def test_http_request_keeps_method_host_and_path_but_not_secrets() -> None:
     assert packet.http_method == "GET"
     assert packet.http_host == "files.example"
     assert packet.http_path == "/reports/index.html"
+    assert packet.http_status is None
+    assert packet.http_user_agent == "PacketSleuth/0.1"
+    assert packet.http_content_type == "text/html"
     assert packet.destination_port == 4444
     assert packet.tcp_flags == frozenset({TcpFlag.PSH, TcpFlag.ACK})
     stored = " ".join(
         value
-        for value in (packet.http_method, packet.http_host, packet.http_path, packet.dns_query)
+        for value in (
+            packet.http_method,
+            packet.http_host,
+            packet.http_path,
+            packet.http_user_agent,
+            packet.http_content_type,
+            packet.dns_query,
+        )
         if value
     )
     assert SECRET not in stored
@@ -67,6 +79,7 @@ def test_http_response_is_recognized_without_inventing_a_method() -> None:
     assert packet.protocol is Protocol.HTTP
     assert packet.http_method is None
     assert packet.http_path is None
+    assert packet.http_status == 204
 
 
 def _client_hello(sni: str, *, tls13: bool = False) -> bytes:
@@ -94,6 +107,7 @@ def test_tls_client_hello_exposes_sni_on_any_port() -> None:
     assert packet.tls_metadata is not None
     assert packet.tls_metadata.version == "TLS 1.2"
     assert packet.tls_metadata.handshake_type == "client_hello"
+    assert packet.tls_metadata.record_type == "handshake"
     assert packet.tls_metadata.sni == "www.example.test"
     assert packet.http_method is None
 
@@ -120,6 +134,7 @@ def test_tls_application_data_has_no_decrypted_http() -> None:
     assert packet.protocol is Protocol.TLS
     assert packet.tls_metadata is not None
     assert packet.tls_metadata.handshake_type is None
+    assert packet.tls_metadata.record_type == "application_data"
     assert packet.tls_metadata.sni is None
     assert packet.http_method is None
     assert "hello" not in (packet.tls_metadata.version or "")

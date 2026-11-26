@@ -4,7 +4,7 @@ PacketSleuth is an offline, defensive network traffic analyzer. It will read PCA
 
 This repository is an educational Blue Team project. It analyzes captures you already have. It does not capture live traffic, decrypt TLS, upload packets, or contact external reputation services.
 
-**Current phase: 9 — DNS analysis.** The application can read a capture, summarize traffic, group flows, and count DNS questions, answers, record types, cache TTLs, and NXDOMAIN responses. HTTP statistics, detection, and reports are not implemented yet.
+**Current phase: 10 — HTTP and TLS metadata.** The application can read a capture, summarize traffic and DNS, group flows, and count plaintext HTTP fields plus visible TLS records. Detection and reports are not implemented yet.
 
 ## Why this project exists
 
@@ -89,6 +89,7 @@ packet-sleuth/
 │   │   ├── ip_analyzer.py
 │   │   ├── connection_analyzer.py
 │   │   ├── dns_analyzer.py
+│   │   ├── http_tls_analyzer.py
 │   │   └── statistics.py
 │   └── utils/
 │       ├── __init__.py
@@ -107,10 +108,11 @@ packet-sleuth/
     ├── test_ip_analysis.py
     ├── test_traffic_statistics.py
     ├── test_connections.py
-    └── test_dns_analysis.py
+    ├── test_dns_analysis.py
+    └── test_http_tls_analysis.py
 ```
 
-The reader checks the file header and iterates raw packets. The parser turns each frame into a `Packet` and names a protocol only when its header or payload is present. Traffic statistics, connection grouping, and DNS summaries read those records. HTTP statistics, detection, and the command-line interface are added in their own phases.
+The reader checks the file header and iterates raw packets. The parser turns each frame into a `Packet` and names a protocol only when its header or payload is present. Traffic statistics, connection grouping, DNS summaries, and HTTP/TLS metadata read those records. Detection and the command-line interface are added in their own phases.
 
 ## Requirements
 
@@ -246,6 +248,22 @@ for item in summary.query_names:
 ```
 
 A message is DNS when its payload has a DNS header and a readable question or answer. Port 53 alone does not make it DNS. Each message contributes its first question and, when present, its first answer. The answer TTL is the cache lifetime in seconds. It is separate from the IP header TTL. Query frequency keeps the spelling seen on query messages. An NXDOMAIN ratio is NXDOMAIN responses divided by all DNS responses. TXT contents are not stored.
+
+## HTTP and TLS metadata
+
+```python
+from packetsleuth.analysis import analyze_http_tls
+from packetsleuth.capture import CaptureReader
+from packetsleuth.parsers import parse_frames
+
+with CaptureReader("data/samples/sample.pcap") as capture:
+    summary = analyze_http_tls(list(parse_frames(capture)))
+print(summary.requests, summary.responses, summary.client_hellos_without_sni)
+for item in summary.status_codes:
+    print(item.status_code, item.message_count)
+```
+
+Plaintext HTTP is recognized from the start line, not from port 80. The summary counts methods, host names, status codes, media types, and User-Agent values. The path keeps the request target without its query string. Cookie and Authorization headers are not stored. TLS counts use the visible record: version, record type, handshake type, and server name. Application data stays encrypted. A ClientHello without a server name is counted, and that absence is not treated as a vulnerability.
 
 ## Testing
 

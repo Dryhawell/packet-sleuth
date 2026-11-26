@@ -71,6 +71,9 @@ _PACKET_FIELDS = {
     "http_method",
     "http_host",
     "http_path",
+    "http_status",
+    "http_user_agent",
+    "http_content_type",
     "tls_metadata",
     "source_mac",
     "destination_mac",
@@ -82,11 +85,13 @@ class TlsMetadata:
     """Handshake facts that remain visible without decrypting TLS.
 
     Missing fields stay ``None``. A missing SNI or version is not a finding.
+    ``record_type`` names the TLS record. It does not expose the payload.
     """
 
     version: str | None = None
     sni: str | None = None
     handshake_type: str | None = None
+    record_type: str | None = None
 
     def __post_init__(self) -> None:
         object.__setattr__(
@@ -108,6 +113,7 @@ class TlsMetadata:
                 max_length=64,
             ),
         )
+        object.__setattr__(self, "record_type", _normalize_tls_record_type(self.record_type))
 
     def to_dict(self) -> dict[str, str | None]:
         """Return a JSON-ready dictionary."""
@@ -115,6 +121,7 @@ class TlsMetadata:
             "version": self.version,
             "sni": self.sni,
             "handshake_type": self.handshake_type,
+            "record_type": self.record_type,
         }
 
     @classmethod
@@ -123,13 +130,14 @@ class TlsMetadata:
         payload = require_mapping(data, "tls_metadata")
         reject_unknown_fields(
             payload,
-            {"version", "sni", "handshake_type"},
+            {"version", "sni", "handshake_type", "record_type"},
             "tls_metadata",
         )
         return cls(
             version=_optional_string(payload, "version"),
             sni=_optional_string(payload, "sni"),
             handshake_type=_optional_string(payload, "handshake_type"),
+            record_type=_optional_string(payload, "record_type"),
         )
 
 
@@ -166,8 +174,11 @@ class Packet:
             not the IP header TTL.
         http_method: Plaintext HTTP method.
         http_host: Host header or equivalent observed host.
-        http_path: Request target without a body or userinfo.
-        tls_metadata: Visible handshake metadata.
+        http_path: Request target without a query, fragment, body, or userinfo.
+        http_status: HTTP response status code. ``None`` on a request.
+        http_user_agent: User-Agent header, when it does not carry a URL.
+        http_content_type: Media type, without header parameters.
+        tls_metadata: Visible TLS record metadata. The payload is not stored.
         source_mac: Link-layer source, when Ethernet addressing is present.
         destination_mac: Link-layer destination.
     """
@@ -193,6 +204,9 @@ class Packet:
     http_method: str | None = None
     http_host: str | None = None
     http_path: str | None = None
+    http_status: int | None = None
+    http_user_agent: str | None = None
+    http_content_type: str | None = None
     tls_metadata: TlsMetadata | None = None
     source_mac: str | None = None
     destination_mac: str | None = None
@@ -202,6 +216,9 @@ class Packet:
         flags = _normalize_tcp_flags(self.tcp_flags, layers)
         http_method = _normalize_http_method(self.http_method)
         http_path = _normalize_http_path(self.http_path)
+        http_status = _normalize_http_status(self.http_status)
+        http_user_agent = _normalize_user_agent(self.http_user_agent)
+        http_content_type = _normalize_content_type(self.http_content_type)
         object.__setattr__(self, "packet_number", require_packet_number(self.packet_number))
         object.__setattr__(self, "packet_length", require_non_negative(self.packet_length, "packet_length"))
         object.__setattr__(self, "timestamp", require_optional_datetime(self.timestamp, "timestamp"))
@@ -253,6 +270,9 @@ class Packet:
             require_optional_text(self.http_host, "http_host", max_length=2048),
         )
         object.__setattr__(self, "http_path", http_path)
+        object.__setattr__(self, "http_status", http_status)
+        object.__setattr__(self, "http_user_agent", http_user_agent)
+        object.__setattr__(self, "http_content_type", http_content_type)
         object.__setattr__(self, "source_mac", normalize_optional_mac(self.source_mac, "source_mac"))
         object.__setattr__(
             self,
@@ -298,6 +318,9 @@ class Packet:
             "http_method": self.http_method,
             "http_host": self.http_host,
             "http_path": self.http_path,
+            "http_status": self.http_status,
+            "http_user_agent": self.http_user_agent,
+            "http_content_type": self.http_content_type,
             "tls_metadata": None if self.tls_metadata is None else self.tls_metadata.to_dict(),
             "source_mac": self.source_mac,
             "destination_mac": self.destination_mac,
@@ -343,6 +366,9 @@ class Packet:
             http_method=_optional_string(payload, "http_method"),
             http_host=_optional_string(payload, "http_host"),
             http_path=_optional_string(payload, "http_path"),
+            http_status=_optional_port(payload, "http_status"),
+            http_user_agent=_optional_string(payload, "http_user_agent"),
+            http_content_type=_optional_string(payload, "http_content_type"),
             tls_metadata=tls_metadata,
             source_mac=_optional_string(payload, "source_mac"),
             destination_mac=_optional_string(payload, "destination_mac"),
@@ -480,11 +506,55 @@ def _normalize_http_path(value: str | None) -> str | None:
     path = require_optional_text(value, "http_path", max_length=2048)
     if path is None:
         return None
-    if "://" in path or "@" in path:
-        raise ModelValidationError("http_path must not contain a URL userinfo or scheme")
+    if "://" in path or "@" in path or "?" in path or "#" in path:
+        raise ModelValidationError("http_path must not contain a query, fragment, or userinfo")
     if path != "*" and not path.startswith("/"):
         raise ModelValidationError("http_path must start with / or be *")
     return path
+
+
+def _normalize_http_status(value: object) -> int | None:
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, int) or not 100 <= value <= 599:
+        raise ModelValidationError("http_status must be an integer from 100 through 599")
+    return value
+
+
+def _normalize_user_agent(value: object) -> str | None:
+    text = require_optional_text(value, "http_user_agent", max_length=256)
+    if text is None:
+        return None
+    if "://" in text or "@" in text:
+        raise ModelValidationError("http_user_agent must not contain a URL or userinfo")
+    return text
+
+
+def _normalize_content_type(value: object) -> str | None:
+    text = require_optional_text(value, "http_content_type", max_length=128)
+    if text is None:
+        return None
+    media = text.lower()
+    type_name, separator, subtype = media.partition("/")
+    if separator != "/" or not _http_token(type_name) or not _http_token(subtype):
+        raise ModelValidationError("http_content_type must be a media type")
+    return media
+
+
+def _http_token(value: str) -> bool:
+    return bool(value) and all(character.isalnum() or character in "!#$%&'*+.^_`|~-" for character in value)
+
+
+_TLS_RECORD_TYPES = frozenset({"change_cipher_spec", "alert", "handshake", "application_data"})
+
+
+def _normalize_tls_record_type(value: object) -> str | None:
+    text = require_optional_text(value, "tls_metadata.record_type", max_length=32)
+    if text is None:
+        return None
+    if text not in _TLS_RECORD_TYPES:
+        raise ModelValidationError("tls_metadata.record_type is not a known TLS record type")
+    return text
 
 
 def _require_transport_for_ports(

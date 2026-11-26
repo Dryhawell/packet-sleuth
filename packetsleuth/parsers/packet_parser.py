@@ -220,6 +220,9 @@ def _application_fields(view: LayerView) -> tuple[tuple[Protocol, ...], dict[str
                 "http_method": http.method,
                 "http_host": http.host,
                 "http_path": http.path,
+                "http_status": http.status,
+                "http_user_agent": http.user_agent,
+                "http_content_type": http.content_type,
             }
         tls = parse_tls_metadata(payload)
         if tls is not None:

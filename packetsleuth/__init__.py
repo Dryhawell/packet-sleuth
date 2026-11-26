@@ -1,8 +1,7 @@
 """PacketSleuth — offline network traffic analyzer.
 
-This package is the application core. Phase 9 summarizes DNS questions,
-answers, record types, cache TTLs, and NXDOMAIN responses. Richer HTTP and
-TLS statistics arrive in later phases.
+This package is the application core. Phase 10 summarizes plaintext HTTP
+fields and visible TLS records. Detection arrives in later phases.
 """
 
 __app_name__ = "PacketSleuth"
