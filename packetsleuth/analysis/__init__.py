@@ -1,9 +1,21 @@
 """Analysis built from normalized packets.
 
-Phase 9 summarizes DNS questions, answers, types, and cache TTLs. HTTP and
-TLS statistics come later.
+Phase 10 summarizes plaintext HTTP fields and visible TLS records.
+Detection comes later.
 """
 
+from packetsleuth.analysis.http_tls_analyzer import (
+    HTTP_NOTE,
+    PRIVACY_NOTE,
+    TLS_NOTE,
+    HttpHostCount,
+    HttpMethodCount,
+    HttpStatusCount,
+    HttpTlsAnalysis,
+    HttpValueCount,
+    TlsValueCount,
+    analyze_http_tls,
+)
 from packetsleuth.analysis.dns_analyzer import (
     DNS_NOTE,
     DNS_TTL_NOTE,
@@ -53,12 +65,15 @@ __all__ = [
     "DNS_NOTE",
     "DNS_TTL_NOTE",
     "DURATION_NOTE",
+    "HTTP_NOTE",
     "NXDOMAIN_NOTE",
+    "PRIVACY_NOTE",
     "QUERY_NOTE",
     "ORIGINATOR_NOTE",
     "PORT_NOTE",
     "PROTOCOL_NOTE",
     "RATE_NOTE",
+    "TLS_NOTE",
     "TTL_NOTE",
     "VOLUME_NOTE",
     "AddressClass",
@@ -69,16 +84,23 @@ __all__ = [
     "DnsTtlObservation",
     "DnsTypeCount",
     "FlowSummary",
+    "HttpHostCount",
+    "HttpMethodCount",
+    "HttpStatusCount",
+    "HttpTlsAnalysis",
+    "HttpValueCount",
     "IpAddressSummary",
     "IpAnalysis",
     "IpVolume",
     "PortVolume",
     "ProtocolVolume",
     "TcpObservation",
+    "TlsValueCount",
     "TrafficStatistics",
     "TtlObservation",
     "analyze_connections",
     "analyze_dns",
+    "analyze_http_tls",
     "analyze_ips",
     "analyze_traffic",
     "classify_ip",

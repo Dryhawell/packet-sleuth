@@ -11,6 +11,12 @@ from __future__ import annotations
 from packetsleuth.models.packet import TlsMetadata
 
 _CONTENT_TYPES = {20, 21, 22, 23}
+_RECORD_TYPES = {
+    20: "change_cipher_spec",
+    21: "alert",
+    22: "handshake",
+    23: "application_data",
+}
 _VERSIONS = {
     b"\x03\x01": "TLS 1.0",
     b"\x03\x02": "TLS 1.1",
@@ -70,10 +76,16 @@ def parse_tls_metadata(payload: bytes) -> TlsMetadata | None:
             if advertised is not None:
                 version = advertised
             sni = _client_hello_sni(handshake)
+    record_type = _RECORD_TYPES[data[0]]
     try:
-        return TlsMetadata(version=version, sni=sni, handshake_type=handshake_type)
+        return TlsMetadata(
+            version=version,
+            sni=sni,
+            handshake_type=handshake_type,
+            record_type=record_type,
+        )
     except ValueError:
-        return TlsMetadata(version=version, sni=None, handshake_type=handshake_type)
+        return TlsMetadata(version=version, sni=None, handshake_type=handshake_type, record_type=record_type)
 
 
 def _client_hello_sni(handshake: bytes) -> str | None:
