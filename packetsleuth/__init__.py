@@ -1,8 +1,7 @@
 """PacketSleuth — offline network traffic analyzer.
 
-This package is the application core. Phase 7 summarizes packet volume,
-protocol mix, endpoints, ports, and average rate. Connection analysis and
-detection arrive in later phases.
+This package is the application core. Phase 8 groups TCP and UDP packets
+into bidirectional flows. DNS statistics and detection arrive in later phases.
 """
 
 __app_name__ = "PacketSleuth"

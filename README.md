@@ -4,7 +4,7 @@ PacketSleuth is an offline, defensive network traffic analyzer. It will read PCA
 
 This repository is an educational Blue Team project. It analyzes captures you already have. It does not capture live traffic, decrypt TLS, upload packets, or contact external reputation services.
 
-**Current phase: 7 — traffic statistics.** The application can read a capture, classify IP addresses, and summarize packet volume, protocols, endpoints, ports, and average rate. Connection grouping, detection, and reports are not implemented yet.
+**Current phase: 8 — connection analysis.** The application can read a capture, summarize traffic, and group TCP and UDP packets into bidirectional flows. DNS statistics, detection, and reports are not implemented yet.
 
 ## Why this project exists
 
@@ -87,6 +87,7 @@ packet-sleuth/
 │   ├── analysis/
 │   │   ├── __init__.py
 │   │   ├── ip_analyzer.py
+│   │   ├── connection_analyzer.py
 │   │   └── statistics.py
 │   └── utils/
 │       ├── __init__.py
@@ -103,10 +104,11 @@ packet-sleuth/
     ├── test_dns_parser.py
     ├── test_http_parser.py
     ├── test_ip_analysis.py
-    └── test_traffic_statistics.py
+    ├── test_traffic_statistics.py
+    └── test_connections.py
 ```
 
-The reader checks the file header and iterates raw packets. The parser turns each frame into a `Packet` and names a protocol only when its header or payload is present. Traffic statistics read those records. Connection grouping, detection, and the command-line interface are added in their own phases.
+The reader checks the file header and iterates raw packets. The parser turns each frame into a `Packet` and names a protocol only when its header or payload is present. Traffic statistics and connection grouping read those records. DNS statistics, detection, and the command-line interface are added in their own phases.
 
 ## Requirements
 
@@ -210,6 +212,22 @@ for item in summary.protocols:
 ```
 
 Each packet is counted once under its highest identified layer. TCP port 80 stays a port number unless the payload itself is HTTP. Byte totals are observed frame lengths. Packet rate is the average from the earliest timestamp to the latest; a capture with no time span has no rate. Packets without a timestamp remain in the totals and stay out of the rate. ARP protocol addresses stay out of the IP rankings.
+
+## Connection analysis
+
+```python
+from packetsleuth.analysis import analyze_connections
+from packetsleuth.capture import CaptureReader
+from packetsleuth.parsers import parse_frames
+
+with CaptureReader("data/samples/sample.pcap") as capture:
+    summary = analyze_connections(list(parse_frames(capture)))
+for item in summary.flows:
+    flow = item.connection
+    print(flow.protocol.value, flow.key, flow.packet_count, flow.duration_seconds)
+```
+
+The two directions of one TCP or UDP conversation share a flow. Endpoint A is the lower address, then the lower port. That order is not the side that started. A TCP originator is recorded only when a packet carries SYN without ACK. A SYN-ACK by itself does not name the other side. UDP uses the same identity and records the earliest observed sender; a UDP flow is not a TCP session. Flag bits are collected together and do not prove that the handshake finished. Duration is the span between the earliest and latest timestamps on the flow. ICMP and headers missing an address or port stay in `skipped_packets`.
 
 ## Testing
 
