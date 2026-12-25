@@ -4,7 +4,7 @@ PacketSleuth is an offline, defensive network traffic analyzer. It will read PCA
 
 This repository is an educational Blue Team project. It analyzes captures you already have. It does not capture live traffic, decrypt TLS, upload packets, or contact external reputation services.
 
-**Current phase: 10 — HTTP and TLS metadata.** The application can read a capture, summarize traffic and DNS, group flows, and count plaintext HTTP fields plus visible TLS records. Detection and reports are not implemented yet.
+**Current phase: 11 — command-line analysis.** The `analyze` command reads a capture, summarizes traffic and DNS, groups flows, and counts plaintext HTTP fields plus visible TLS records. Detection and reports are not implemented yet.
 
 ## Why this project exists
 
@@ -25,7 +25,7 @@ A **PCAP** file is a recording of frames or packets with timestamps. **PCAPNG** 
 
 ## Architecture
 
-Later phases follow this flow. The entry point, logging, data models, PCAP reader, and packet normalizer exist today. DNS, HTTP, and TLS fields are filled only when those payloads are visible in the frame.
+Later phases follow this flow. The command line, logging, data models, PCAP reader, packet normalizer, and traffic analyzers exist today. DNS, HTTP, and TLS fields are filled only when those payloads are visible in the frame.
 
 ```
 PCAP / PCAPNG
@@ -65,6 +65,7 @@ packet-sleuth/
 ├── .gitignore
 ├── packetsleuth/
 │   ├── __init__.py
+│   ├── cli.py
 │   ├── models/
 │   │   ├── __init__.py
 │   │   ├── alert.py
@@ -100,6 +101,7 @@ packet-sleuth/
 ├── logs/
 └── tests/
     ├── __init__.py
+    ├── test_cli.py
     ├── test_models.py
     ├── test_pcap_reader.py
     ├── test_packet_parser.py
@@ -112,7 +114,7 @@ packet-sleuth/
     └── test_http_tls_analysis.py
 ```
 
-The reader checks the file header and iterates raw packets. The parser turns each frame into a `Packet` and names a protocol only when its header or payload is present. Traffic statistics, connection grouping, DNS summaries, and HTTP/TLS metadata read those records. Detection and the command-line interface are added in their own phases.
+The reader checks the file header and iterates raw packets. The parser turns each frame into a `Packet` and names a protocol only when its header or payload is present. Traffic statistics, connection grouping, DNS summaries, and HTTP/TLS metadata read those records. The command line prints those summaries. Detection is added in its own phase.
 
 ## Requirements
 
@@ -137,12 +139,13 @@ pip install -r requirements.txt
 ## Usage
 
 ```powershell
-python main.py
+python main.py analyze data/samples/sample.pcap
+python main.py analyze data/samples/sample.pcap --limit 5 --quiet
 ```
 
-Expected behavior: a short status message on standard output, and a startup line in `logs/packetsleuth.log`.
+No sample capture is included, so use the path of your own file. The summary goes to standard output. Log messages go to standard error and `logs/packetsleuth.log`. `--limit` sets the rows in each ranking (10 by default), `--quiet` logs only warnings and errors, and `--verbose` adds debug messages.
 
-There is no `analyze` command yet.
+The exit status is `0` on success, `1` when the capture cannot be opened, and `2` for invalid arguments. If reading stops partway, the packets read so far are summarized and the problem is listed under "Reading issues". Control characters in names taken from the capture are escaped before printing.
 
 ## Data models
 
@@ -157,7 +160,7 @@ These objects do not contain raw payloads, cookies, or credentials. A risk score
 
 ## Reading a capture
 
-There is still no `analyze` command. The reader is available to Python:
+The reader is also available to Python:
 
 ```python
 from packetsleuth.capture import CaptureReader
