@@ -308,6 +308,12 @@ From the project directory, with the virtual environment active:
 python -m pytest
 ```
 
+## Tried on sample captures
+
+On 2026-12-27 `analyze` read three public Wireshark sample captures (DNS, out-of-order HTTP, and TLS 1.2) without errors and raised no alerts. The files are small and benign, so this says nothing about detection quality or the false-positive rate.
+
+On generated captures, 10,000 packets took 2.9 s with a peak of 97 MB of memory, and 40,000 packets took 13.8 s with 131 MB. All packets are held in memory, so large captures are slow.
+
 ## Privacy and security
 
 - Analysis stays on the local machine.
