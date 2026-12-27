@@ -1,7 +1,7 @@
 """PacketSleuth — offline network traffic analyzer.
 
-This package is the application core. Phase 12 adds port scan and NXDOMAIN
-rules to the ``analyze`` command.
+This package is the application core. Phase 13 orders alerts by severity and
+adds an explained risk score.
 """
 
 __app_name__ = "PacketSleuth"

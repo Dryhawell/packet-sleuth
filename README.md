@@ -4,7 +4,7 @@ PacketSleuth is an offline, defensive network traffic analyzer. It will read PCA
 
 This repository is an educational Blue Team project. It analyzes captures you already have. It does not capture live traffic, decrypt TLS, upload packets, or contact external reputation services.
 
-**Current phase: 12 — first detection rules.** The `analyze` command reads a capture, summarizes traffic and DNS, groups flows, and counts plaintext HTTP fields plus visible TLS records. Two detection rules raise alerts. Risk scoring and saved reports are not implemented yet.
+**Current phase: 13 — alert priority and risk score.** The `analyze` command reads a capture, summarizes traffic and DNS, groups flows, and counts plaintext HTTP fields plus visible TLS records. Two detection rules raise alerts. Alerts are listed by severity with an explained risk score. Saved reports are not implemented yet.
 
 ## Why this project exists
 
@@ -68,7 +68,8 @@ packet-sleuth/
 │   ├── cli.py
 │   ├── detection/
 │   │   ├── __init__.py
-│   │   └── rules.py
+│   │   ├── rules.py
+│   │   └── scoring.py
 │   ├── models/
 │   │   ├── __init__.py
 │   │   ├── alert.py
@@ -106,6 +107,7 @@ packet-sleuth/
     ├── __init__.py
     ├── test_cli.py
     ├── test_detection.py
+    ├── test_scoring.py
     ├── test_models.py
     ├── test_pcap_reader.py
     ├── test_packet_parser.py
@@ -160,6 +162,10 @@ The exit status is `0` on success, `1` when the capture cannot be opened, and `2
 
 The limits are starting points, not measured baselines. Approved scanners and monitoring tools can trigger the first rule; a wrong DNS search suffix or a broken application can trigger the second. A slow scan, or one spread over many hosts, is not detected. Packets without a timestamp are ignored by both rules.
 
+## Risk score
+
+Alerts are listed by severity, then by time. The score starts from the highest severity (info 5, low 20, medium 40, high 70, critical 90), adds 5 for each further alert, and stops at 100. It orders work for review and is not a probability of compromise. A score of 0 does not mean the capture is clean.
+
 ## Data models
 
 Normalized records live in `packetsleuth.models`:
@@ -169,7 +175,7 @@ Normalized records live in `packetsleuth.models`:
 - `Alert` — an explainable finding with evidence and a recommendation
 - `AnalysisResult` — the records collected for one capture
 
-These objects do not contain raw payloads, cookies, or credentials. A risk score can be stored only together with a written explanation. Scoring itself is a later phase.
+These objects do not contain raw payloads, cookies, or credentials. A risk score can be stored only together with a written explanation. The detection package calculates it.
 
 ## Reading a capture
 

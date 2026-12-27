@@ -9,5 +9,13 @@ from packetsleuth.detection.rules import (
     detect_nxdomain,
     detect_port_scans,
 )
+from packetsleuth.detection.scoring import prioritize, score_alerts
 
-__all__ = ["DetectionThresholds", "detect", "detect_nxdomain", "detect_port_scans"]
+__all__ = [
+    "DetectionThresholds",
+    "detect",
+    "detect_nxdomain",
+    "detect_port_scans",
+    "prioritize",
+    "score_alerts",
+]

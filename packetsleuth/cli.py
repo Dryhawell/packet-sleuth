@@ -25,7 +25,7 @@ from packetsleuth.analysis import (
     analyze_traffic,
 )
 from packetsleuth.capture import CaptureReader, FileValidationError, PcapReadError
-from packetsleuth.detection import detect
+from packetsleuth.detection import detect, prioritize, score_alerts
 from packetsleuth.models import Alert
 from packetsleuth.parsers import parse_frames
 from packetsleuth.utils.logger import configure_logging
@@ -208,7 +208,10 @@ def _print_alerts(alerts: Sequence[Alert]) -> None:
     _heading("Alerts")
     if not alerts:
         print("  No rule matched. This does not mean the capture is clean.")
-    for alert in alerts:
+    else:
+        score, explanation = score_alerts(alerts)
+        print(f"  Risk score: {score}/100. {explanation}")
+    for alert in prioritize(alerts):
         print(f"  [{alert.severity.value.upper()}] {alert.rule_id} {_safe(alert.title)}")
         print(f"    {_safe(alert.description)}")
         print(f"    Next: {_safe(alert.recommendation)}")
