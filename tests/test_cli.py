@@ -49,6 +49,7 @@ def test_analyze_prints_every_summary_without_secrets(
     assert "NXDOMAIN: 1 (100.0% of responses)" in output
     assert "missing.example" in output
     assert "files.example" in output
+    assert "No rule matched" in output
     assert "secret" not in output
     assert path.read_bytes() == original
 

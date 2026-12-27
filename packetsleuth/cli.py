@@ -1,7 +1,7 @@
 """Command-line interface for offline capture analysis.
 
 The ``analyze`` command reads one capture and prints the existing summaries.
-It reports observations only. Detection and saved reports come later.
+It prints observations and rule alerts. Saved reports come later.
 """
 
 from __future__ import annotations
@@ -25,6 +25,8 @@ from packetsleuth.analysis import (
     analyze_traffic,
 )
 from packetsleuth.capture import CaptureReader, FileValidationError, PcapReadError
+from packetsleuth.detection import detect
+from packetsleuth.models import Alert
 from packetsleuth.parsers import parse_frames
 from packetsleuth.utils.logger import configure_logging
 
@@ -115,6 +117,7 @@ def _analyze(path: str, limit: int) -> int:
     _print_connections(analyze_connections(packets), limit)
     _print_dns(analyze_dns(packets, limit=limit))
     _print_http_tls(analyze_http_tls(packets, limit=limit))
+    _print_alerts(detect(packets))
     logger.info("Analyzed %d packets", len(packets))
     return 0
 
@@ -199,6 +202,16 @@ def _print_http_tls(summary: HttpTlsAnalysis) -> None:
         print(f"  ClientHello without a server name: {summary.client_hellos_without_sni}")
         _table("Versions", ((row.value, row.message_count) for row in summary.tls_versions))
         _table("Server names", ((row.value, row.message_count) for row in summary.server_names))
+
+
+def _print_alerts(alerts: Sequence[Alert]) -> None:
+    _heading("Alerts")
+    if not alerts:
+        print("  No rule matched. This does not mean the capture is clean.")
+    for alert in alerts:
+        print(f"  [{alert.severity.value.upper()}] {alert.rule_id} {_safe(alert.title)}")
+        print(f"    {_safe(alert.description)}")
+        print(f"    Next: {_safe(alert.recommendation)}")
 
 
 def _heading(title: str) -> None:

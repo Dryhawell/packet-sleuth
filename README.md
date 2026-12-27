@@ -4,7 +4,7 @@ PacketSleuth is an offline, defensive network traffic analyzer. It will read PCA
 
 This repository is an educational Blue Team project. It analyzes captures you already have. It does not capture live traffic, decrypt TLS, upload packets, or contact external reputation services.
 
-**Current phase: 11 — command-line analysis.** The `analyze` command reads a capture, summarizes traffic and DNS, groups flows, and counts plaintext HTTP fields plus visible TLS records. Detection and reports are not implemented yet.
+**Current phase: 12 — first detection rules.** The `analyze` command reads a capture, summarizes traffic and DNS, groups flows, and counts plaintext HTTP fields plus visible TLS records. Two detection rules raise alerts. Risk scoring and saved reports are not implemented yet.
 
 ## Why this project exists
 
@@ -66,6 +66,9 @@ packet-sleuth/
 ├── packetsleuth/
 │   ├── __init__.py
 │   ├── cli.py
+│   ├── detection/
+│   │   ├── __init__.py
+│   │   └── rules.py
 │   ├── models/
 │   │   ├── __init__.py
 │   │   ├── alert.py
@@ -102,6 +105,7 @@ packet-sleuth/
 └── tests/
     ├── __init__.py
     ├── test_cli.py
+    ├── test_detection.py
     ├── test_models.py
     ├── test_pcap_reader.py
     ├── test_packet_parser.py
@@ -114,7 +118,7 @@ packet-sleuth/
     └── test_http_tls_analysis.py
 ```
 
-The reader checks the file header and iterates raw packets. The parser turns each frame into a `Packet` and names a protocol only when its header or payload is present. Traffic statistics, connection grouping, DNS summaries, and HTTP/TLS metadata read those records. The command line prints those summaries. Detection is added in its own phase.
+The reader checks the file header and iterates raw packets. The parser turns each frame into a `Packet` and names a protocol only when its header or payload is present. Traffic statistics, connection grouping, DNS summaries, and HTTP/TLS metadata read those records. The detection rules read the same records, and the command line prints the summaries and alerts.
 
 ## Requirements
 
@@ -146,6 +150,15 @@ python main.py analyze data/samples/sample.pcap --limit 5 --quiet
 No sample capture is included, so use the path of your own file. The summary goes to standard output. Log messages go to standard error and `logs/packetsleuth.log`. `--limit` sets the rows in each ranking (10 by default), `--quiet` logs only warnings and errors, and `--verbose` adds debug messages.
 
 The exit status is `0` on success, `1` when the capture cannot be opened, and `2` for invalid arguments. If reading stops partway, the packets read so far are summarized and the problem is listed under "Reading issues". Control characters in names taken from the capture are escaped before printing.
+
+## Detection rules
+
+| Rule | Severity | Raised when |
+|---|---|---|
+| `PS-SCAN-001` | medium | One source sends TCP SYN (without ACK) to 20 or more ports on one host within 60 seconds |
+| `PS-DNS-001` | low | One client receives at least 10 NXDOMAIN answers and they are half or more of its DNS responses |
+
+The limits are starting points, not measured baselines. Approved scanners and monitoring tools can trigger the first rule; a wrong DNS search suffix or a broken application can trigger the second. A slow scan, or one spread over many hosts, is not detected. Packets without a timestamp are ignored by both rules.
 
 ## Data models
 
