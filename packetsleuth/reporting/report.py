@@ -96,11 +96,22 @@ def _html(value: object) -> str:
             )
             return f"<table><tr>{head}</tr>{rows}</table>"
         return _text(", ".join(str(item) for item in value))
-    return "&ndash;" if value is None else _text(value)
+    if value is None:
+        return "&ndash;"
+    if isinstance(value, float):
+        return _number(value)
+    return _text(value)
+
+
+def _number(value: float) -> str:
+    """Round for reading. The JSON report keeps the full value."""
+    if value and abs(value) < 0.01:
+        return f"{value:.3g}"
+    return f"{value:.2f}".rstrip("0").rstrip(".")
 
 
 def _label(name: object) -> str:
-    return str(name).replace("_", " ").capitalize()
+    return str(name).replace("_", " ").capitalize().replace("ips", "IPs")
 
 
 def _text(value: object) -> str:

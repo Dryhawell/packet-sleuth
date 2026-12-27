@@ -190,7 +190,8 @@ def _print_traffic(summary: TrafficStatistics) -> None:
     print(f"  Packets:  {summary.packet_count}")
     print(f"  Bytes:    {summary.byte_count}")
     if summary.duration_seconds is not None:
-        print(f"  Duration: {summary.duration_seconds:.3f} s")
+        seconds = summary.duration_seconds
+        print(f"  Duration: {seconds:.3f} s" if seconds >= 1 else f"  Duration: {seconds * 1000:.3f} ms")
     if summary.packet_rate is not None:
         print(f"  Rate:     {summary.packet_rate:.2f} packets/s")
     _table(

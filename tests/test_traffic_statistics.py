@@ -235,3 +235,17 @@ def test_invalid_input_is_rejected() -> None:
         analyze_traffic([], limit=0)
     with pytest.raises(ModelValidationError):
         analyze_traffic([], limit=True)  # type: ignore[arg-type]
+
+
+def test_capture_shorter_than_one_second_has_no_rate() -> None:
+    start = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    packets = [
+        Packet(packet_number=1, packet_length=60, timestamp=start),
+        Packet(packet_number=2, packet_length=60, timestamp=start + timedelta(microseconds=15)),
+    ]
+
+    summary = analyze_traffic(packets)
+
+    assert summary.duration_seconds == pytest.approx(0.000015)
+    assert summary.packet_rate is None
+    assert summary.throughput_bits_per_second is None

@@ -26,9 +26,10 @@ PORT_NOTE = (
 )
 RATE_NOTE = (
     "Packet rate and throughput are averages from the earliest timestamp to the latest. "
-    "They are not burst detections. Packets without a timestamp remain in the totals "
+    "They are not burst detections, and a capture shorter than one second has none. Packets without a timestamp remain in the totals "
     "and stay out of the rate."
 )
+_MINIMUM_RATE_SECONDS = 1.0
 VOLUME_NOTE = "Byte totals are observed frame lengths. They are not reassembled stream sizes."
 
 
@@ -100,7 +101,7 @@ def analyze_traffic(
 
     When packet counts match, the larger byte count ranks first, then the
     protocol name, address, or port number. Packet rate is ``None`` when the
-    capture has no positive time span.
+    capture spans less than one second.
     """
     _require_packets(packets)
     _require_limit(limit)
@@ -207,7 +208,7 @@ def _rate(
     if not timestamps:
         return None, None, None
     duration = (max(timestamps) - min(timestamps)).total_seconds()
-    if duration <= 0:
+    if duration < _MINIMUM_RATE_SECONDS:
         return duration, None, None
     return duration, len(timestamps) / duration, (timestamped_bytes * 8) / duration
 

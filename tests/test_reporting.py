@@ -48,6 +48,15 @@ def test_html_escapes_captured_text() -> None:
     assert "\x1b" not in page
 
 
+def test_html_rounds_numbers_and_names_ip_columns() -> None:
+    page = render_html({"traffic": {"top_ips": [], "average": 97.52631578947368, "tiny": 0.000016, "whole": 2.0}})
+
+    assert "<td>97.53</td>" in page
+    assert "<td>1.6e-05</td>" in page
+    assert "<td>2</td>" in page
+    assert "Top IPs" in page
+
+
 def test_write_report_creates_folders(tmp_path: Path) -> None:
     write_report(tmp_path / "a/b/r.json", "{}\n")
 

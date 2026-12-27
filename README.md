@@ -250,7 +250,7 @@ for item in summary.protocols:
     print(item.protocol.value, item.packet_count, item.byte_count)
 ```
 
-Each packet is counted once under its highest identified layer. TCP port 80 stays a port number unless the payload itself is HTTP. Byte totals are observed frame lengths. Packet rate is the average from the earliest timestamp to the latest; a capture with no time span has no rate. Packets without a timestamp remain in the totals and stay out of the rate. ARP protocol addresses stay out of the IP rankings.
+Each packet is counted once under its highest identified layer. TCP port 80 stays a port number unless the payload itself is HTTP. Byte totals are observed frame lengths. Packet rate is the average from the earliest timestamp to the latest; a capture shorter than one second has no rate. Packets without a timestamp remain in the totals and stay out of the rate. ARP protocol addresses stay out of the IP rankings.
 
 ## Connection analysis
 
