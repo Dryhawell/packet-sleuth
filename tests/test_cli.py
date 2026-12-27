@@ -8,7 +8,8 @@ from scapy.layers.inet import IP, TCP, UDP
 from scapy.layers.l2 import Ether
 from scapy.utils import wrpcap
 
-from packetsleuth.cli import _safe, main
+from packetsleuth.cli import main
+from packetsleuth.utils.text import safe_text
 
 
 @pytest.fixture(autouse=True)
@@ -99,5 +100,5 @@ def test_no_command_prints_help(capsys: pytest.CaptureFixture[str]) -> None:
 
 
 def test_capture_text_cannot_send_terminal_escapes() -> None:
-    assert _safe("a\x1b[2J\nb\u202e") == "a\\x1b[2J\\nb\\u202e"
-    assert _safe("örnek.example") == "örnek.example"
+    assert safe_text("a\x1b[2J\nb\u202e") == "a\\x1b[2J\\nb\\u202e"
+    assert safe_text("örnek.example") == "örnek.example"

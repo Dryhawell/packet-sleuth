@@ -4,7 +4,7 @@ PacketSleuth is an offline, defensive network traffic analyzer. It will read PCA
 
 This repository is an educational Blue Team project. It analyzes captures you already have. It does not capture live traffic, decrypt TLS, upload packets, or contact external reputation services.
 
-**Current phase: 13 — alert priority and risk score.** The `analyze` command reads a capture, summarizes traffic and DNS, groups flows, and counts plaintext HTTP fields plus visible TLS records. Two detection rules raise alerts. Alerts are listed by severity with an explained risk score. Saved reports are not implemented yet.
+**Current phase: 14 — JSON and HTML reports.** The `analyze` command reads a capture, summarizes traffic and DNS, groups flows, and counts plaintext HTTP fields plus visible TLS records. Two detection rules raise alerts. Alerts are listed by severity with an explained risk score. The results can be saved as a JSON or HTML report.
 
 ## Why this project exists
 
@@ -66,6 +66,9 @@ packet-sleuth/
 ├── packetsleuth/
 │   ├── __init__.py
 │   ├── cli.py
+│   ├── reporting/
+│   │   ├── __init__.py
+│   │   └── report.py
 │   ├── detection/
 │   │   ├── __init__.py
 │   │   ├── rules.py
@@ -98,7 +101,8 @@ packet-sleuth/
 │   │   └── statistics.py
 │   └── utils/
 │       ├── __init__.py
-│       └── logger.py
+│       ├── logger.py
+│       └── text.py
 ├── data/
 │   ├── samples/
 │   └── reports/
@@ -108,6 +112,7 @@ packet-sleuth/
     ├── test_cli.py
     ├── test_detection.py
     ├── test_scoring.py
+    ├── test_reporting.py
     ├── test_models.py
     ├── test_pcap_reader.py
     ├── test_packet_parser.py
@@ -165,6 +170,14 @@ The limits are starting points, not measured baselines. Approved scanners and mo
 ## Risk score
 
 Alerts are listed by severity, then by time. The score starts from the highest severity (info 5, low 20, medium 40, high 70, critical 90), adds 5 for each further alert, and stops at 100. It orders work for review and is not a probability of compromise. A score of 0 does not mean the capture is clean.
+
+## Reports
+
+```powershell
+python main.py analyze capture.pcap --json data/reports/capture.json --html data/reports/capture.html
+```
+
+A report holds the capture facts, risk score, alerts, and summaries. Rankings follow `--limit`. The HTML file is a single page without scripts, and captured text is escaped. An existing file is never overwritten; the command exits with status `1` instead. Files under `data/reports/` are ignored by git. A report still contains addresses and host names, so share it with care.
 
 ## Data models
 

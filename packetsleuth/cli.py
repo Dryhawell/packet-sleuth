@@ -1,7 +1,7 @@
 """Command-line interface for offline capture analysis.
 
 The ``analyze`` command reads one capture and prints the existing summaries.
-It prints observations and rule alerts. Saved reports come later.
+It prints observations and rule alerts, and can save them as a report.
 """
 
 from __future__ import annotations
@@ -10,6 +10,7 @@ import argparse
 import logging
 import sys
 from collections.abc import Iterable, Sequence
+from dataclasses import replace
 
 from packetsleuth import __app_name__, __version__
 from packetsleuth.analysis import (
@@ -26,9 +27,11 @@ from packetsleuth.analysis import (
 )
 from packetsleuth.capture import CaptureReader, FileValidationError, PcapReadError
 from packetsleuth.detection import detect, prioritize, score_alerts
-from packetsleuth.models import Alert
+from packetsleuth.models import Alert, Connection
 from packetsleuth.parsers import parse_frames
+from packetsleuth.reporting import build_report, render_html, render_json, write_report
 from packetsleuth.utils.logger import configure_logging
+from packetsleuth.utils.text import safe_text
 
 DEFAULT_LIMIT = 10
 
@@ -53,7 +56,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 0
     configure_logging(verbose=args.verbose, quiet=args.quiet)
     logger.info("%s %s started", __app_name__, __version__)
-    return _analyze(args.capture, args.limit)
+    return _analyze(args.capture, args.limit, args.json, args.html)
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -73,6 +76,8 @@ def _build_parser() -> argparse.ArgumentParser:
         metavar="N",
         help="rows shown in each ranking (default: %(default)s)",
     )
+    analyze.add_argument("--json", metavar="FILE", help="also save a JSON report to a new file")
+    analyze.add_argument("--html", metavar="FILE", help="also save an HTML report to a new file")
     volume = analyze.add_mutually_exclusive_group()
     volume.add_argument("--verbose", action="store_true", help="log debug messages")
     volume.add_argument("--quiet", action="store_true", help="log warnings and errors only")
@@ -97,29 +102,87 @@ def _tolerate_console_encoding() -> None:
             reconfigure(errors="backslashreplace")
 
 
-def _analyze(path: str, limit: int) -> int:
+def _analyze(path: str, limit: int, json_path: str | None, html_path: str | None) -> int:
     try:
         with CaptureReader(path) as capture:
             packets = list(parse_frames(capture))
     except (FileValidationError, PcapReadError) as exc:
-        print(f"error: {_safe(exc)}", file=sys.stderr)
+        print(f"error: {safe_text(exc)}", file=sys.stderr)
         return 1
 
-    print(f"Capture: {_safe(capture.path)}")
+    print(f"Capture: {safe_text(capture.path)}")
     print(f"Format:  {capture.file_format}, {capture.size_bytes} bytes")
     if capture.issues:
         _table("Reading issues", ((issue.message,) for issue in capture.issues[:limit]))
         hidden = len(capture.issues) - limit
         if hidden > 0:
             print(f"  ... and {hidden} more")
-    _print_traffic(analyze_traffic(packets, limit=limit))
-    _print_ips(analyze_ips(packets))
-    _print_connections(analyze_connections(packets), limit)
-    _print_dns(analyze_dns(packets, limit=limit))
-    _print_http_tls(analyze_http_tls(packets, limit=limit))
-    _print_alerts(detect(packets))
+    traffic = analyze_traffic(packets, limit=limit)
+    ips = analyze_ips(packets)
+    connections = analyze_connections(packets)
+    dns = analyze_dns(packets, limit=limit)
+    http_tls = analyze_http_tls(packets, limit=limit)
+    alerts = prioritize(detect(packets))
+    _print_traffic(traffic)
+    _print_ips(ips)
+    _print_connections(connections, limit)
+    _print_dns(dns)
+    _print_http_tls(http_tls)
+    _print_alerts(alerts)
     logger.info("Analyzed %d packets", len(packets))
-    return 0
+    if json_path is None and html_path is None:
+        return 0
+
+    score, explanation = score_alerts(alerts)
+    flows = sorted((item.connection for item in connections.flows), key=lambda flow: -flow.packet_count)
+    report = build_report(
+        {
+            "capture": {
+                "file": capture.path.name,
+                "format": capture.file_format,
+                "size_bytes": capture.size_bytes,
+                "reading_issues": [issue.message for issue in capture.issues[:limit]],
+                "reading_issue_count": len(capture.issues),
+            },
+            "risk": {"score": score, "explanation": explanation},
+            "alerts": alerts,
+            "traffic": traffic,
+            "ip": replace(ips, addresses=ips.addresses[:limit]),
+            "connections": {
+                "tcp_flows": connections.tcp_flows,
+                "udp_flows": connections.udp_flows,
+                "largest_flows": [_flow_row(flow) for flow in flows[:limit]],
+            },
+            "dns": dns,
+            "http_tls": http_tls,
+        }
+    )
+    status = 0
+    for target, render in ((json_path, render_json), (html_path, render_html)):
+        if target is None:
+            continue
+        try:
+            write_report(target, render(report))
+        except FileExistsError:
+            print(f"error: report file already exists: {safe_text(target)}", file=sys.stderr)
+            status = 1
+        except OSError as exc:
+            print(f"error: report could not be written: {safe_text(exc)}", file=sys.stderr)
+            status = 1
+        else:
+            print(f"\nReport saved: {safe_text(target)}")
+    return status
+
+
+def _flow_row(flow: Connection) -> dict[str, object]:
+    return {
+        "protocol": flow.protocol.value,
+        "endpoint_a": _endpoint(flow.endpoint_a_ip, flow.endpoint_a_port),
+        "endpoint_b": _endpoint(flow.endpoint_b_ip, flow.endpoint_b_port),
+        "packets": flow.packet_count,
+        "bytes": flow.bytes_transferred,
+        "duration_seconds": flow.duration_seconds,
+    }
 
 
 def _print_traffic(summary: TrafficStatistics) -> None:
@@ -211,10 +274,10 @@ def _print_alerts(alerts: Sequence[Alert]) -> None:
     else:
         score, explanation = score_alerts(alerts)
         print(f"  Risk score: {score}/100. {explanation}")
-    for alert in prioritize(alerts):
-        print(f"  [{alert.severity.value.upper()}] {alert.rule_id} {_safe(alert.title)}")
-        print(f"    {_safe(alert.description)}")
-        print(f"    Next: {_safe(alert.recommendation)}")
+    for alert in alerts:
+        print(f"  [{alert.severity.value.upper()}] {alert.rule_id} {safe_text(alert.title)}")
+        print(f"    {safe_text(alert.description)}")
+        print(f"    Next: {safe_text(alert.recommendation)}")
 
 
 def _heading(title: str) -> None:
@@ -223,7 +286,7 @@ def _heading(title: str) -> None:
 
 def _table(title: str, rows: Iterable[tuple[object, ...]]) -> None:
     """Print aligned rows under a title, or nothing when there are no rows."""
-    cells = [[_safe(value) for value in row] for row in rows]
+    cells = [[safe_text(value) for value in row] for row in rows]
     if not cells:
         return
     widths = [max(len(value) for value in column) for column in zip(*cells)]
@@ -238,11 +301,3 @@ def _packets(count: int) -> str:
 
 def _endpoint(address: str, port: int) -> str:
     return f"[{address}]:{port}" if ":" in address else f"{address}:{port}"
-
-
-def _safe(value: object) -> str:
-    """Escape control characters so capture text cannot drive the terminal."""
-    return "".join(
-        char if char.isprintable() else char.encode("unicode_escape", "backslashreplace").decode("ascii")
-        for char in str(value)
-    )
