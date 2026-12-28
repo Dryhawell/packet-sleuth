@@ -1,4 +1,4 @@
-"""Normalized records used by every later PacketSleuth stage.
+"""Normalized records used by every PacketSleuth stage.
 
 Import these types instead of passing raw packet objects between modules.
 Missing observations stay ``None``. Nothing in this package opens a capture

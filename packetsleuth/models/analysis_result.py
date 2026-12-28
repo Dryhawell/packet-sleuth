@@ -1,6 +1,6 @@
 """The complete result of one offline analysis run.
 
-This object collects records produced by later phases. It does not read a
+This object collects the records of one run. It does not read a
 capture, score risk, or generate alerts by itself.
 """
 
@@ -43,7 +43,7 @@ _FILE_FORMATS = {"pcap", "pcapng"}
 class AnalysisResult:
     """Normalized output for one capture.
 
-    ``risk_score`` is reserved for the later scoring phase. When a score is
+    ``risk_score`` is optional. When a score is
     present it must be accompanied by ``risk_explanation``. This model checks
     that pair. It does not calculate the score.
 

@@ -2,7 +2,7 @@
 
 The summary describes what the capture contains. It does not decide that a
 rate is suspicious, and it does not turn a port number into an application
-protocol. Burst detection belongs to a later phase.
+protocol. Bursts are not detected here.
 """
 
 from __future__ import annotations

@@ -1,6 +1,6 @@
 """Shared enumerations for normalized analysis records.
 
-These values name what a later parser actually observed. They are not guesses
+These values name what a parser actually observed. They are not guesses
 based on port numbers.
 """
 

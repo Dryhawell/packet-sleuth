@@ -1,10 +1,10 @@
 # PacketSleuth — Network Traffic Analyzer
 
-PacketSleuth is an offline, defensive network traffic analyzer. It will read PCAP and PCAPNG captures, identify protocols from packet layers, calculate traffic statistics, flag suspicious patterns with explainable rules, and write local reports.
+PacketSleuth is an offline, defensive network traffic analyzer. It reads PCAP and PCAPNG captures, identifies protocols from packet layers, calculates traffic statistics, flags suspicious patterns with explainable rules, and writes local reports.
 
 This repository is an educational Blue Team project. It analyzes captures you already have. It does not capture live traffic, decrypt TLS, upload packets, or contact external reputation services.
 
-**Current phase: 16 — lower memory use.** The `analyze` command reads a capture, summarizes traffic and DNS, groups flows, and counts plaintext HTTP fields plus visible TLS records. Four detection rules raise alerts. Alerts are listed by severity with an explained risk score. The results can be saved as a JSON or HTML report.
+The `analyze` command reads a capture, summarizes traffic and DNS, groups flows, and counts plaintext HTTP fields plus visible TLS records. Four detection rules raise alerts. Alerts are listed by severity with an explained risk score. The results can be saved as a JSON or HTML report.
 
 ## Demo
 
@@ -45,11 +45,11 @@ Network defenders spend much of their time answering a simple question: what hap
 
 A **packet** is one unit of network data. A **frame** is that unit as seen on a link, often including Ethernet addressing.
 
-A **PCAP** file is a recording of frames or packets with timestamps. **PCAPNG** (PCAP Next Generation) is a newer container. It can store the same packets plus extra metadata, such as multiple interfaces. PacketSleuth will accept both. A `.pcap` extension alone does not prove the file is valid PCAP.
+A **PCAP** file is a recording of frames or packets with timestamps. **PCAPNG** (PCAP Next Generation) is a newer container. It can store the same packets plus extra metadata, such as multiple interfaces. PacketSleuth accepts both. A `.pcap` extension alone does not prove the file is valid PCAP.
 
 ## Architecture
 
-Later phases follow this flow. The command line, logging, data models, PCAP reader, packet normalizer, and traffic analyzers exist today. DNS, HTTP, and TLS fields are filled only when those payloads are visible in the frame.
+A capture moves through these stages. DNS, HTTP, and TLS fields are filled only when those payloads are visible in the frame.
 
 ```
 PCAP / PCAPNG
@@ -76,7 +76,7 @@ PCAP / PCAPNG
 Reporting  CLI
 ```
 
-Each stage will stay independent. Raw Scapy packets will not be mixed into the normalized models used by statistics and detection.
+Each stage is independent. Raw Scapy packets are not mixed into the normalized models used by statistics and detection.
 
 ## Project structure
 
@@ -159,8 +159,8 @@ The reader checks the file header and iterates raw packets. The parser turns eac
 
 - Windows, macOS, or Linux
 - Python 3.12 or newer
-- No administrator rights for this phase
-- No live capture driver (Npcap/WinPcap) for the offline MVP
+- No administrator rights
+- No live capture driver (Npcap/WinPcap), because analysis is offline
 
 ## Installation
 
@@ -173,7 +173,7 @@ python -m pip install --upgrade pip
 pip install -r requirements.txt
 ```
 
-`scapy` parses captures in later phases. `pytest` runs the model tests. Pandas, Matplotlib, Streamlit, and Rich are intentionally omitted.
+`scapy` parses the captures and `pytest` runs the tests. Pandas, Matplotlib, Streamlit, and Rich are intentionally omitted.
 
 ## Usage
 
@@ -361,8 +361,8 @@ The Python functions such as `analyze_traffic` still accept a list. For large fi
 
 - Analysis stays on the local machine.
 - The tool does not upload captures or send packet contents anywhere.
-- Source capture files will not be modified.
-- Payloads, credentials, cookies, and authorization headers will not be printed by default.
+- Source capture files are not modified.
+- Payloads, credentials, cookies, and authorization headers are not printed.
 - Live packet capture is out of scope until a later, explicit release.
 
 ## Responsible use

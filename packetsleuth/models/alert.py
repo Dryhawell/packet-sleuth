@@ -1,4 +1,4 @@
-"""Alert records produced by later detection rules.
+"""Alert records produced by the detection rules.
 
 An alert explains an observation. Storing one does not prove the traffic
 was malicious, and this module does not decide the severity on its own.

@@ -1,7 +1,6 @@
 """Analysis built from normalized packets.
 
-Phase 10 summarizes plaintext HTTP fields and visible TLS records.
-Detection comes later.
+Traffic, IP, connection, DNS, HTTP, and TLS summaries.
 """
 
 from packetsleuth.analysis.http_tls_analyzer import (

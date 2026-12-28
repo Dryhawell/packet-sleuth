@@ -1,7 +1,6 @@
 """Shared helpers.
 
-Phase 1 exposes logging setup only. Formatters and validators are added
-when later phases need them.
+Logging setup and safe display of captured text.
 """
 
 from packetsleuth.utils.logger import configure_logging

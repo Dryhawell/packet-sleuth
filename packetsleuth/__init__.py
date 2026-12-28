@@ -1,6 +1,6 @@
 """PacketSleuth — offline network traffic analyzer.
 
-This package is the application core. Phase 16 reads captures in one pass.
+This package reads a capture, summarizes it, and reports rule alerts.
 """
 
 __app_name__ = "PacketSleuth"
