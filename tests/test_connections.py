@@ -4,7 +4,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from packetsleuth.analysis import analyze_connections
+from packetsleuth.analysis import ConnectionAccumulator, analyze_connections
 from packetsleuth.models import ModelValidationError, Packet, Protocol, TcpFlag
 
 START = datetime(2026, 1, 1, 12, 0, tzinfo=timezone.utc)
@@ -252,3 +252,29 @@ def test_empty_input_has_no_flows() -> None:
 def test_invalid_input_is_rejected() -> None:
     with pytest.raises(ModelValidationError):
         analyze_connections(["packet"])  # type: ignore[list-item]
+
+
+def test_accumulator_without_packet_numbers_keeps_the_counters() -> None:
+    start = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    packets = [
+        Packet(
+            packet_number=number,
+            packet_length=60,
+            timestamp=start + timedelta(seconds=number),
+            layers=(Protocol.IPV4, Protocol.UDP),
+            source_ip="10.0.0.1",
+            destination_ip="10.0.0.2",
+            source_port=5000,
+            destination_port=53,
+        )
+        for number in (1, 2, 3)
+    ]
+    accumulator = ConnectionAccumulator(keep_packet_numbers=False)
+    for packet in packets:
+        accumulator.add(packet)
+
+    (flow,) = accumulator.result().flows
+
+    assert flow.connection.packet_numbers == ()
+    assert flow.connection.packet_count == 3
+    assert flow.connection.duration_seconds == 2.0

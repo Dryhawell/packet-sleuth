@@ -31,6 +31,7 @@ from packetsleuth.analysis.dns_analyzer import (
     analyze_dns,
 )
 from packetsleuth.analysis.connection_analyzer import (
+    ConnectionAccumulator,
     CONNECTION_NOTE,
     DURATION_NOTE,
     ORIGINATOR_NOTE,
@@ -64,6 +65,7 @@ from packetsleuth.analysis.statistics import (
 )
 
 __all__ = [
+    "ConnectionAccumulator",
     "TrafficAccumulator",
     "IpAccumulator",
     "DnsAccumulator",

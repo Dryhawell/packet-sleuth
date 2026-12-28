@@ -76,7 +76,8 @@ class _Bucket:
     packets_b_to_a: int = 0
     bytes_a_to_b: int = 0
     bytes_b_to_a: int = 0
-    timestamps: list[datetime] = field(default_factory=list)
+    first_seen: datetime | None = None
+    last_seen: datetime | None = None
     flags: set[TcpFlag] = field(default_factory=set)
     numbers: list[int] = field(default_factory=list)
     originator: tuple[str, int] | None = None
@@ -84,6 +85,36 @@ class _Bucket:
     syn_ack_observed: bool = False
     fin_observed: bool = False
     rst_observed: bool = False
+
+
+class ConnectionAccumulator:
+    """Build flows one packet at a time.
+
+    Packets must arrive in capture order and each only once.
+    ``keep_packet_numbers=False`` leaves ``Connection.packet_numbers`` empty,
+    so memory grows with the number of flows and not with the number of packets.
+    """
+
+    def __init__(self, *, keep_packet_numbers: bool = True) -> None:
+        self.keep_packet_numbers = keep_packet_numbers
+        self.buckets: dict[str, _Bucket] = {}
+        self.skipped = 0
+
+    def add(self, packet: Packet) -> None:
+        """Count one packet."""
+        if not _add_packet(self.buckets, packet, self.keep_packet_numbers):
+            self.skipped += 1
+
+    def result(self) -> ConnectionAnalysis:
+        """Return the flows of the packets added so far."""
+        flows = tuple(_summary(bucket) for bucket in sorted(self.buckets.values(), key=_bucket_order))
+        return ConnectionAnalysis(
+            flows=flows,
+            flow_packets=sum(item.connection.packet_count for item in flows),
+            skipped_packets=self.skipped,
+            tcp_flows=sum(item.connection.protocol is Protocol.TCP for item in flows),
+            udp_flows=sum(item.connection.protocol is Protocol.UDP for item in flows),
+        )
 
 
 def analyze_connections(packets: Sequence[Packet]) -> ConnectionAnalysis:
@@ -97,25 +128,15 @@ def analyze_connections(packets: Sequence[Packet]) -> ConnectionAnalysis:
         packets: Normalized records. Capture order is ``packet_number``.
     """
     _require_packets(packets)
-    buckets: dict[str, _Bucket] = {}
+    accumulator = ConnectionAccumulator()
     seen: set[int] = set()
-    skipped = 0
     for packet in sorted(packets, key=lambda item: item.packet_number):
         if packet.packet_number in seen:
-            skipped += 1
+            accumulator.skipped += 1
             continue
         seen.add(packet.packet_number)
-        if not _add_packet(buckets, packet):
-            skipped += 1
-    flows = tuple(_summary(bucket) for bucket in sorted(buckets.values(), key=_bucket_order))
-    flow_packets = sum(item.connection.packet_count for item in flows)
-    return ConnectionAnalysis(
-        flows=flows,
-        flow_packets=flow_packets,
-        skipped_packets=skipped,
-        tcp_flows=sum(item.connection.protocol is Protocol.TCP for item in flows),
-        udp_flows=sum(item.connection.protocol is Protocol.UDP for item in flows),
-    )
+        accumulator.add(packet)
+    return accumulator.result()
 
 
 def _require_packets(packets: Sequence[Packet]) -> None:
@@ -125,7 +146,7 @@ def _require_packets(packets: Sequence[Packet]) -> None:
         raise ModelValidationError("connection analysis requires Packet records")
 
 
-def _add_packet(buckets: dict[str, _Bucket], packet: Packet) -> bool:
+def _add_packet(buckets: dict[str, _Bucket], packet: Packet, keep_number: bool) -> bool:
     transport = _transport(packet)
     if (
         transport is None
@@ -154,9 +175,14 @@ def _add_packet(buckets: dict[str, _Bucket], packet: Packet) -> bool:
     else:
         bucket.packets_b_to_a += 1
         bucket.bytes_b_to_a += packet.packet_length
-    bucket.numbers.append(packet.packet_number)
-    if packet.timestamp is not None:
-        bucket.timestamps.append(packet.timestamp)
+    if keep_number:
+        bucket.numbers.append(packet.packet_number)
+    moment = packet.timestamp
+    if moment is not None:
+        if bucket.first_seen is None or moment < bucket.first_seen:
+            bucket.first_seen = moment
+        if bucket.last_seen is None or moment > bucket.last_seen:
+            bucket.last_seen = moment
     _observe_direction(bucket, packet, source)
     return True
 
@@ -184,8 +210,6 @@ def _observe_direction(bucket: _Bucket, packet: Packet, source: tuple[str, int])
 
 
 def _summary(bucket: _Bucket) -> FlowSummary:
-    first_seen = min(bucket.timestamps) if bucket.timestamps else None
-    last_seen = max(bucket.timestamps) if bucket.timestamps else None
     originator_ip = None if bucket.originator is None else bucket.originator[0]
     originator_port = None if bucket.originator is None else bucket.originator[1]
     connection = Connection.create(
@@ -198,8 +222,8 @@ def _summary(bucket: _Bucket) -> FlowSummary:
         packets_destination_to_source=bucket.packets_b_to_a,
         bytes_source_to_destination=bucket.bytes_a_to_b,
         bytes_destination_to_source=bucket.bytes_b_to_a,
-        first_seen=first_seen,
-        last_seen=last_seen,
+        first_seen=bucket.first_seen,
+        last_seen=bucket.last_seen,
         tcp_flags=frozenset(bucket.flags),
         packet_numbers=tuple(bucket.numbers),
         originator_ip=originator_ip,
