@@ -4,7 +4,7 @@ PacketSleuth is an offline, defensive network traffic analyzer. It will read PCA
 
 This repository is an educational Blue Team project. It analyzes captures you already have. It does not capture live traffic, decrypt TLS, upload packets, or contact external reputation services.
 
-**Current phase: 15 — more detection rules.** The `analyze` command reads a capture, summarizes traffic and DNS, groups flows, and counts plaintext HTTP fields plus visible TLS records. Four detection rules raise alerts. Alerts are listed by severity with an explained risk score. The results can be saved as a JSON or HTML report.
+**Current phase: 16 — lower memory use.** The `analyze` command reads a capture, summarizes traffic and DNS, groups flows, and counts plaintext HTTP fields plus visible TLS records. Four detection rules raise alerts. Alerts are listed by severity with an explained risk score. The results can be saved as a JSON or HTML report.
 
 ## Demo
 
@@ -344,7 +344,18 @@ python -m pytest
 
 On 2026-12-27 `analyze` read three public Wireshark sample captures (DNS, out-of-order HTTP, and TLS 1.2) without errors and raised no alerts. The files are small and benign, so this says nothing about detection quality or the false-positive rate.
 
-On generated captures, 10,000 packets took 2.9 s with a peak of 97 MB of memory, and 40,000 packets took 13.8 s with 131 MB. All packets are held in memory, so large captures are slow.
+On generated captures, 10,000 packets took 2.9 s with a peak of 97 MB of memory, and 40,000 packets took 13.8 s with 131 MB. Those figures are from an earlier version that held every packet in memory.
+
+`analyze` now reads the capture in one pass and keeps counters, one record per flow, and the few fields the detection rules need from TCP SYN and NXDOMAIN packets. On a mixed synthetic capture, measured side by side on one machine:
+
+| Packets | Before | After |
+|---|---|---|
+| 20,000 | 5.4 s, 80 MB | 5.8 s, 61 MB |
+| 80,000 | 26.7 s, 142 MB | 29.4 s, 71 MB |
+
+Peak memory is much lower and reading is about 10% slower. Memory still grows with the number of flows, distinct names, SYN packets, and NXDOMAIN answers, so a large scan or flood costs more than the figures above. Speed is limited by packet decoding.
+
+The Python functions such as `analyze_traffic` still accept a list. For large files, use the accumulator classes (`TrafficAccumulator`, `Detector`, and the others) and call `add` for each packet.
 
 ## Privacy and security
 
