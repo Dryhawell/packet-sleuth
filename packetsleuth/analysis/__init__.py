@@ -5,6 +5,7 @@ Detection comes later.
 """
 
 from packetsleuth.analysis.http_tls_analyzer import (
+    HttpTlsAccumulator,
     HTTP_NOTE,
     PRIVACY_NOTE,
     TLS_NOTE,
@@ -17,6 +18,7 @@ from packetsleuth.analysis.http_tls_analyzer import (
     analyze_http_tls,
 )
 from packetsleuth.analysis.dns_analyzer import (
+    DnsAccumulator,
     DNS_NOTE,
     DNS_TTL_NOTE,
     NXDOMAIN_NOTE,
@@ -38,6 +40,7 @@ from packetsleuth.analysis.connection_analyzer import (
     analyze_connections,
 )
 from packetsleuth.analysis.ip_analyzer import (
+    IpAccumulator,
     ADDRESS_CLASS_NOTE,
     TTL_NOTE,
     AddressClass,
@@ -48,6 +51,7 @@ from packetsleuth.analysis.ip_analyzer import (
     classify_ip,
 )
 from packetsleuth.analysis.statistics import (
+    TrafficAccumulator,
     PORT_NOTE,
     PROTOCOL_NOTE,
     RATE_NOTE,
@@ -60,6 +64,10 @@ from packetsleuth.analysis.statistics import (
 )
 
 __all__ = [
+    "TrafficAccumulator",
+    "IpAccumulator",
+    "DnsAccumulator",
+    "HttpTlsAccumulator",
     "ADDRESS_CLASS_NOTE",
     "CONNECTION_NOTE",
     "DNS_NOTE",

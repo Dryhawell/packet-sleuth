@@ -89,6 +89,69 @@ class DnsAnalysis:
     query_note: str = QUERY_NOTE
 
 
+class DnsAccumulator:
+    """Build a DNS summary one packet at a time."""
+
+    def __init__(self, limit: int | None = None) -> None:
+        _require_limit(limit)
+        self.limit = limit
+        self.query_names: Counter[str] = Counter()
+        self.nxdomain_names: Counter[str] = Counter()
+        self.question_types: Counter[str] = Counter()
+        self.answer_types: Counter[str] = Counter()
+        self.rcodes: Counter[str] = Counter()
+        self.ttls: Counter[int] = Counter()
+        self.query_messages = 0
+        self.response_messages = 0
+
+    def add(self, packet: Packet) -> None:
+        """Count one packet."""
+        if not _is_dns(packet):
+            return
+        if packet.dns_query_type is not None:
+            self.question_types[packet.dns_query_type] += 1
+        if _is_response(packet):
+            self.response_messages += 1
+            rcode = _rcode(packet)
+            if rcode is not None:
+                self.rcodes[rcode] += 1
+            if rcode == "NXDOMAIN" and packet.dns_query is not None:
+                self.nxdomain_names[packet.dns_query] += 1
+            if packet.dns_answer_type is not None:
+                self.answer_types[packet.dns_answer_type] += 1
+            if packet.dns_answer_ttl is not None:
+                self.ttls[packet.dns_answer_ttl] += 1
+        else:
+            self.query_messages += 1
+            if packet.dns_query is not None:
+                self.query_names[packet.dns_query] += 1
+
+    def result(self) -> DnsAnalysis:
+        """Return the summary of the packets added so far."""
+        nxdomain_responses = self.rcodes["NXDOMAIN"]
+        most_common = None
+        if self.ttls:
+            most_common = min(self.ttls, key=lambda value: (-self.ttls[value], value))
+        return DnsAnalysis(
+            dns_messages=self.query_messages + self.response_messages,
+            query_messages=self.query_messages,
+            response_messages=self.response_messages,
+            nxdomain_responses=nxdomain_responses,
+            nxdomain_ratio=None if self.response_messages == 0 else nxdomain_responses / self.response_messages,
+            query_names=_name_rows(self.query_names, self.limit),
+            nxdomain_names=_name_rows(self.nxdomain_names, self.limit),
+            question_types=_type_rows(self.question_types, self.limit),
+            answer_types=_type_rows(self.answer_types, self.limit),
+            rcodes=_rcode_rows(self.rcodes),
+            answer_ttls=tuple(
+                DnsTtlObservation(value=value, message_count=self.ttls[value]) for value in sorted(self.ttls)
+            ),
+            minimum_answer_ttl=min(self.ttls) if self.ttls else None,
+            maximum_answer_ttl=max(self.ttls) if self.ttls else None,
+            most_common_answer_ttl=most_common,
+        )
+
+
 def analyze_dns(packets: Sequence[Packet], *, limit: int | None = None) -> DnsAnalysis:
     """Summarize DNS messages in ``packets``.
 
@@ -99,59 +162,10 @@ def analyze_dns(packets: Sequence[Packet], *, limit: int | None = None) -> DnsAn
     selected.
     """
     _require_packets(packets)
-    _require_limit(limit)
-    query_names: Counter[str] = Counter()
-    nxdomain_names: Counter[str] = Counter()
-    question_types: Counter[str] = Counter()
-    answer_types: Counter[str] = Counter()
-    rcodes: Counter[str] = Counter()
-    ttls: Counter[int] = Counter()
-    query_messages = 0
-    response_messages = 0
-
+    accumulator = DnsAccumulator(limit)
     for packet in packets:
-        if not _is_dns(packet):
-            continue
-        if packet.dns_query_type is not None:
-            question_types[packet.dns_query_type] += 1
-        if _is_response(packet):
-            response_messages += 1
-            rcode = _rcode(packet)
-            if rcode is not None:
-                rcodes[rcode] += 1
-            if rcode == "NXDOMAIN" and packet.dns_query is not None:
-                nxdomain_names[packet.dns_query] += 1
-            if packet.dns_answer_type is not None:
-                answer_types[packet.dns_answer_type] += 1
-            if packet.dns_answer_ttl is not None:
-                ttls[packet.dns_answer_ttl] += 1
-        else:
-            query_messages += 1
-            if packet.dns_query is not None:
-                query_names[packet.dns_query] += 1
-
-    nxdomain_responses = rcodes["NXDOMAIN"]
-    most_common = None
-    if ttls:
-        most_common = min(ttls, key=lambda value: (-ttls[value], value))
-    return DnsAnalysis(
-        dns_messages=query_messages + response_messages,
-        query_messages=query_messages,
-        response_messages=response_messages,
-        nxdomain_responses=nxdomain_responses,
-        nxdomain_ratio=None if response_messages == 0 else nxdomain_responses / response_messages,
-        query_names=_name_rows(query_names, limit),
-        nxdomain_names=_name_rows(nxdomain_names, limit),
-        question_types=_type_rows(question_types, limit),
-        answer_types=_type_rows(answer_types, limit),
-        rcodes=_rcode_rows(rcodes),
-        answer_ttls=tuple(
-            DnsTtlObservation(value=value, message_count=ttls[value]) for value in sorted(ttls)
-        ),
-        minimum_answer_ttl=min(ttls) if ttls else None,
-        maximum_answer_ttl=max(ttls) if ttls else None,
-        most_common_answer_ttl=most_common,
-    )
+        accumulator.add(packet)
+    return accumulator.result()
 
 
 def _require_packets(packets: Sequence[Packet]) -> None:

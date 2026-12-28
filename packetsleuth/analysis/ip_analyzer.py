@@ -125,6 +125,66 @@ def classify_ip(value: str) -> AddressClass:
     return AddressClass.RESERVED
 
 
+class IpAccumulator:
+    """Build an IP-header summary one packet at a time."""
+
+    def __init__(self) -> None:
+        self.ipv4_packets = 0
+        self.ipv6_packets = 0
+        self.non_ip_packets = 0
+        self.fragmented_packets = 0
+        self.source_counts: Counter[str] = Counter()
+        self.destination_counts: Counter[str] = Counter()
+        self.ttl_counts: Counter[int] = Counter()
+
+    def add(self, packet: Packet) -> None:
+        """Count one packet."""
+        version = _ip_version(packet)
+        if version == 4:
+            self.ipv4_packets += 1
+        elif version == 6:
+            self.ipv6_packets += 1
+        else:
+            self.non_ip_packets += 1
+            return
+        if _is_fragment(packet):
+            self.fragmented_packets += 1
+        if packet.source_ip is not None:
+            self.source_counts[packet.source_ip] += 1
+        if packet.destination_ip is not None:
+            self.destination_counts[packet.destination_ip] += 1
+        if packet.ttl is not None:
+            self.ttl_counts[packet.ttl] += 1
+
+    def result(self) -> IpAnalysis:
+        """Return the summary of the packets added so far."""
+        addresses = tuple(
+            _address_summary(address, self.source_counts[address], self.destination_counts[address])
+            for address in sorted(
+                set(self.source_counts) | set(self.destination_counts),
+                key=lambda item: (-(self.source_counts[item] + self.destination_counts[item]), item),
+            )
+        )
+        ttl_values = tuple(
+            TtlObservation(value=value, packet_count=self.ttl_counts[value]) for value in sorted(self.ttl_counts)
+        )
+        most_common = None
+        if self.ttl_counts:
+            most_common = min(self.ttl_counts, key=lambda value: (-self.ttl_counts[value], value))
+        return IpAnalysis(
+            ipv4_packets=self.ipv4_packets,
+            ipv6_packets=self.ipv6_packets,
+            non_ip_packets=self.non_ip_packets,
+            fragmented_packets=self.fragmented_packets,
+            addresses=addresses,
+            ttl_values=ttl_values,
+            minimum_ttl=min(self.ttl_counts) if self.ttl_counts else None,
+            maximum_ttl=max(self.ttl_counts) if self.ttl_counts else None,
+            most_common_ttl=most_common,
+        )
+
+
+
 def analyze_ips(packets: tuple[Packet, ...] | list[Packet]) -> IpAnalysis:
     """Summarize IP versions, addresses, fragments, and TTL values.
 
@@ -134,57 +194,10 @@ def analyze_ips(packets: tuple[Packet, ...] | list[Packet]) -> IpAnalysis:
     if not isinstance(packets, (tuple, list)) or any(not isinstance(packet, Packet) for packet in packets):
         raise ModelValidationError("IP analysis requires Packet records")
 
-    ipv4_packets = 0
-    ipv6_packets = 0
-    non_ip_packets = 0
-    fragmented_packets = 0
-    source_counts: Counter[str] = Counter()
-    destination_counts: Counter[str] = Counter()
-    ttl_counts: Counter[int] = Counter()
-
+    accumulator = IpAccumulator()
     for packet in packets:
-        version = _ip_version(packet)
-        if version == 4:
-            ipv4_packets += 1
-        elif version == 6:
-            ipv6_packets += 1
-        else:
-            non_ip_packets += 1
-            continue
-        if _is_fragment(packet):
-            fragmented_packets += 1
-        if packet.source_ip is not None:
-            source_counts[packet.source_ip] += 1
-        if packet.destination_ip is not None:
-            destination_counts[packet.destination_ip] += 1
-        if packet.ttl is not None:
-            ttl_counts[packet.ttl] += 1
-
-    addresses = tuple(
-        _address_summary(address, source_counts[address], destination_counts[address])
-        for address in sorted(
-            set(source_counts) | set(destination_counts),
-            key=lambda item: (-(source_counts[item] + destination_counts[item]), item),
-        )
-    )
-    ttl_values = tuple(
-        TtlObservation(value=value, packet_count=ttl_counts[value]) for value in sorted(ttl_counts)
-    )
-    most_common = None
-    if ttl_counts:
-        most_common = min(ttl_counts, key=lambda value: (-ttl_counts[value], value))
-    return IpAnalysis(
-        ipv4_packets=ipv4_packets,
-        ipv6_packets=ipv6_packets,
-        non_ip_packets=non_ip_packets,
-        fragmented_packets=fragmented_packets,
-        addresses=addresses,
-        ttl_values=ttl_values,
-        minimum_ttl=min(ttl_counts) if ttl_counts else None,
-        maximum_ttl=max(ttl_counts) if ttl_counts else None,
-        most_common_ttl=most_common,
-    )
-
+        accumulator.add(packet)
+    return accumulator.result()
 
 def _ip_version(packet: Packet) -> int | None:
     if Protocol.IPV4 in packet.layers:

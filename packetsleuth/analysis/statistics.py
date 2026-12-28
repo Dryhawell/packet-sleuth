@@ -88,6 +88,65 @@ class TrafficStatistics:
     address_note: str = ADDRESS_CLASS_NOTE
 
 
+class TrafficAccumulator:
+    """Build traffic statistics one packet at a time."""
+
+    def __init__(self, limit: int | None = None) -> None:
+        _require_limit(limit)
+        self.limit = limit
+        self.protocol_counts: dict[Protocol, list[int]] = {}
+        self.combined: dict[str, list[int]] = {}
+        self.sources: dict[str, list[int]] = {}
+        self.destinations: dict[str, list[int]] = {}
+        self.source_ports: dict[tuple[Protocol, int], list[int]] = {}
+        self.destination_ports: dict[tuple[Protocol, int], list[int]] = {}
+        self.first_seen: datetime | None = None
+        self.last_seen: datetime | None = None
+        self.timestamped_packets = 0
+        self.timestamped_bytes = 0
+        self.packet_count = 0
+        self.byte_count = 0
+
+    def add(self, packet: Packet) -> None:
+        """Count one packet."""
+        self.packet_count += 1
+        self.byte_count += packet.packet_length
+        _add(self.protocol_counts, packet.protocol, packet.packet_length)
+        moment = packet.timestamp
+        if moment is not None:
+            self.timestamped_packets += 1
+            self.timestamped_bytes += packet.packet_length
+            if self.first_seen is None or moment < self.first_seen:
+                self.first_seen = moment
+            if self.last_seen is None or moment > self.last_seen:
+                self.last_seen = moment
+        _add_endpoints(packet, self.combined, self.sources, self.destinations)
+        _add_ports(packet, self.source_ports, self.destination_ports)
+
+    def result(self) -> TrafficStatistics:
+        """Return the statistics of the packets added so far."""
+        duration, packet_rate, throughput = _rate(
+            self.first_seen, self.last_seen, self.timestamped_packets, self.timestamped_bytes
+        )
+        count, limit = self.packet_count, self.limit
+        return TrafficStatistics(
+            packet_count=count,
+            byte_count=self.byte_count,
+            average_packet_bytes=None if count == 0 else self.byte_count / count,
+            duration_seconds=duration,
+            packet_rate=packet_rate,
+            throughput_bits_per_second=throughput,
+            timestamped_packets=self.timestamped_packets,
+            untimestamped_packets=count - self.timestamped_packets,
+            protocols=_protocol_rows(self.protocol_counts, limit),
+            top_ips=_ip_rows(self.combined, limit),
+            top_sources=_ip_rows(self.sources, limit),
+            top_destinations=_ip_rows(self.destinations, limit),
+            top_destination_ports=_port_rows(self.destination_ports, limit),
+            top_source_ports=_port_rows(self.source_ports, limit),
+        )
+
+
 def analyze_traffic(
     packets: Sequence[Packet],
     *,
@@ -104,45 +163,10 @@ def analyze_traffic(
     capture spans less than one second.
     """
     _require_packets(packets)
-    _require_limit(limit)
-
-    protocol_counts: dict[Protocol, list[int]] = {}
-    combined: dict[str, list[int]] = {}
-    sources: dict[str, list[int]] = {}
-    destinations: dict[str, list[int]] = {}
-    source_ports: dict[tuple[Protocol, int], list[int]] = {}
-    destination_ports: dict[tuple[Protocol, int], list[int]] = {}
-    timestamps: list[datetime] = []
-    timestamped_bytes = 0
-    byte_count = 0
-
+    accumulator = TrafficAccumulator(limit)
     for packet in packets:
-        byte_count += packet.packet_length
-        _add(protocol_counts, packet.protocol, packet.packet_length)
-        if packet.timestamp is not None:
-            timestamps.append(packet.timestamp)
-            timestamped_bytes += packet.packet_length
-        _add_endpoints(packet, combined, sources, destinations)
-        _add_ports(packet, source_ports, destination_ports)
-
-    duration, packet_rate, throughput = _rate(timestamps, timestamped_bytes)
-    packet_count = len(packets)
-    return TrafficStatistics(
-        packet_count=packet_count,
-        byte_count=byte_count,
-        average_packet_bytes=None if packet_count == 0 else byte_count / packet_count,
-        duration_seconds=duration,
-        packet_rate=packet_rate,
-        throughput_bits_per_second=throughput,
-        timestamped_packets=len(timestamps),
-        untimestamped_packets=packet_count - len(timestamps),
-        protocols=_protocol_rows(protocol_counts, limit),
-        top_ips=_ip_rows(combined, limit),
-        top_sources=_ip_rows(sources, limit),
-        top_destinations=_ip_rows(destinations, limit),
-        top_destination_ports=_port_rows(destination_ports, limit),
-        top_source_ports=_port_rows(source_ports, limit),
-    )
+        accumulator.add(packet)
+    return accumulator.result()
 
 
 def _require_packets(packets: Sequence[Packet]) -> None:
@@ -202,15 +226,17 @@ def _add_ports(
 
 
 def _rate(
-    timestamps: list[datetime],
+    first_seen: datetime | None,
+    last_seen: datetime | None,
+    packets: int,
     timestamped_bytes: int,
 ) -> tuple[float | None, float | None, float | None]:
-    if not timestamps:
+    if first_seen is None or last_seen is None:
         return None, None, None
-    duration = (max(timestamps) - min(timestamps)).total_seconds()
+    duration = (last_seen - first_seen).total_seconds()
     if duration < _MINIMUM_RATE_SECONDS:
         return duration, None, None
-    return duration, len(timestamps) / duration, (timestamped_bytes * 8) / duration
+    return duration, packets / duration, (timestamped_bytes * 8) / duration
 
 
 def _protocol_rows(
