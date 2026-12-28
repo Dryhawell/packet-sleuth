@@ -57,6 +57,15 @@ def test_html_rounds_numbers_and_names_ip_columns() -> None:
     assert "Top IPs" in page
 
 
+def test_html_gives_each_nested_record_its_own_table() -> None:
+    alert = {"title": "Scan", "source_ip": "192.0.2.10", "evidence": {"distinct_ports": 25}}
+
+    page = render_html({"alerts": [alert, alert]})
+
+    assert page.count("<th>Title</th><td>Scan</td>") == 2
+    assert "Source IP" in page
+
+
 def test_write_report_creates_folders(tmp_path: Path) -> None:
     write_report(tmp_path / "a/b/r.json", "{}\n")
 

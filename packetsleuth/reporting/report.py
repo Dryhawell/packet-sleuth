@@ -20,7 +20,7 @@ _STYLE = (
     "body{font-family:system-ui,sans-serif;margin:2rem;line-height:1.5}"
     "table{border-collapse:collapse;margin:.5rem 0 1rem}"
     "th,td{border:1px solid #bbb;padding:.25rem .6rem;text-align:left;vertical-align:top}"
-    "td{overflow-wrap:anywhere}"
+    "td{overflow-wrap:break-word;max-width:60rem}"
 )
 
 
@@ -88,6 +88,9 @@ def _html(value: object) -> str:
         if not value:
             return "<p>None</p>"
         if all(isinstance(item, Mapping) for item in value):
+            # Records with nested values are too wide for one row each.
+            if any(isinstance(cell, (Mapping, list)) for item in value for cell in item.values()):
+                return "".join(_html(item) for item in value)
             names = list(value[0])
             head = "".join(f"<th>{_text(_label(name))}</th>" for name in names)
             rows = "".join(
@@ -111,7 +114,7 @@ def _number(value: float) -> str:
 
 
 def _label(name: object) -> str:
-    return str(name).replace("_", " ").capitalize().replace("ips", "IPs")
+    return str(name).replace("_", " ").capitalize().replace("ips", "IPs").replace(" ip", " IP")
 
 
 def _text(value: object) -> str:

@@ -6,6 +6,30 @@ This repository is an educational Blue Team project. It analyzes captures you al
 
 **Current phase: 14 — JSON and HTML reports.** The `analyze` command reads a capture, summarizes traffic and DNS, groups flows, and counts plaintext HTTP fields plus visible TLS records. Two detection rules raise alerts. Alerts are listed by severity with an explained risk score. The results can be saved as a JSON or HTML report.
 
+## Demo
+
+```powershell
+python tools/make_demo_capture.py
+python main.py analyze data/reports/demo.pcap --html data/reports/demo.html
+```
+
+The script writes a synthetic capture with a port scan and lookups for missing names. Nothing is sent on the network. The end of the output looks like this:
+
+```text
+== Alerts ==
+  Risk score: 45/100. 40 points for the highest severity (medium), plus 5 for each of 1 further alert(s).
+  [MEDIUM] PS-SCAN-001 Possible TCP port scan
+    192.0.2.10 sent TCP SYN to 25 ports on 192.0.2.20 within 12.0 s.
+    Next: Check whether the source is an approved scanner or monitoring system, and whether any of the ports answered.
+  [LOW] PS-DNS-001 High share of NXDOMAIN answers
+    192.0.2.10 received 12 NXDOMAIN answers out of 12 DNS responses (100%).
+    Next: Review the names. A wrong search suffix or a broken application can cause this, as can software that generates domain names.
+```
+
+The HTML report of the same capture:
+
+![PacketSleuth HTML report showing the risk score and a port scan alert](docs/report.png)
+
 ## Why this project exists
 
 Network defenders spend much of their time answering a simple question: what happened on the wire? A packet capture is the evidence. PacketSleuth is a small, readable tool for practicing that work: open a capture, normalize what is actually present, and explain findings without over-claiming.
@@ -103,6 +127,10 @@ packet-sleuth/
 │       ├── __init__.py
 │       ├── logger.py
 │       └── text.py
+├── docs/
+│   └── report.png
+├── tools/
+│   └── make_demo_capture.py
 ├── data/
 │   ├── samples/
 │   └── reports/
@@ -154,7 +182,7 @@ python main.py analyze data/samples/sample.pcap
 python main.py analyze data/samples/sample.pcap --limit 5 --quiet
 ```
 
-No sample capture is included, so use the path of your own file. The summary goes to standard output. Log messages go to standard error and `logs/packetsleuth.log`. `--limit` sets the rows in each ranking (10 by default), `--quiet` logs only warnings and errors, and `--verbose` adds debug messages.
+No recorded capture is included; use your own file, or create the synthetic one shown under [Demo](#demo). The summary goes to standard output. Log messages go to standard error and `logs/packetsleuth.log`. `--limit` sets the rows in each ranking (10 by default), `--quiet` logs only warnings and errors, and `--verbose` adds debug messages.
 
 The exit status is `0` on success, `1` when the capture cannot be opened, and `2` for invalid arguments. If reading stops partway, the packets read so far are summarized and the problem is listed under "Reading issues". Control characters in names taken from the capture are escaped before printing.
 
