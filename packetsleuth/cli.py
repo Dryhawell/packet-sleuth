@@ -27,7 +27,7 @@ from packetsleuth.analysis import (
 )
 from packetsleuth.capture import CaptureReader, FileValidationError, PcapReadError
 from packetsleuth.detection import detect, prioritize, score_alerts
-from packetsleuth.models import Alert, Connection
+from packetsleuth.models import Alert, Connection, Severity
 from packetsleuth.parsers import parse_frames
 from packetsleuth.reporting import build_report, render_html, render_json, write_report
 from packetsleuth.utils.logger import configure_logging
@@ -45,7 +45,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         argv: Arguments without the program name. Defaults to ``sys.argv``.
 
     Returns:
-        ``0`` on success and ``1`` when the capture cannot be opened.
+        ``0`` on success, ``1`` when the capture cannot be opened or a report
+        cannot be written, and ``3`` when ``--fail-on`` matches an alert.
         Invalid arguments exit with status ``2`` through argparse.
     """
     parser = _build_parser()
@@ -56,7 +57,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 0
     configure_logging(verbose=args.verbose, quiet=args.quiet)
     logger.info("%s %s started", __app_name__, __version__)
-    return _analyze(args.capture, args.limit, args.json, args.html)
+    return _analyze(args.capture, args.limit, args.json, args.html, args.fail_on)
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -78,6 +79,11 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     analyze.add_argument("--json", metavar="FILE", help="also save a JSON report to a new file")
     analyze.add_argument("--html", metavar="FILE", help="also save an HTML report to a new file")
+    analyze.add_argument(
+        "--fail-on",
+        choices=[severity.value for severity in Severity],
+        help="exit with status 3 when an alert has this severity or higher",
+    )
     volume = analyze.add_mutually_exclusive_group()
     volume.add_argument("--verbose", action="store_true", help="log debug messages")
     volume.add_argument("--quiet", action="store_true", help="log warnings and errors only")
@@ -102,7 +108,13 @@ def _tolerate_console_encoding() -> None:
             reconfigure(errors="backslashreplace")
 
 
-def _analyze(path: str, limit: int, json_path: str | None, html_path: str | None) -> int:
+def _analyze(
+    path: str,
+    limit: int,
+    json_path: str | None,
+    html_path: str | None,
+    fail_on: str | None,
+) -> int:
     try:
         with CaptureReader(path) as capture:
             packets = list(parse_frames(capture))
@@ -130,8 +142,9 @@ def _analyze(path: str, limit: int, json_path: str | None, html_path: str | None
     _print_http_tls(http_tls)
     _print_alerts(alerts)
     logger.info("Analyzed %d packets", len(packets))
+    failed = fail_on is not None and any(_at_least(alert.severity, fail_on) for alert in alerts)
     if json_path is None and html_path is None:
-        return 0
+        return 3 if failed else 0
 
     score, explanation = score_alerts(alerts)
     flows = sorted((item.connection for item in connections.flows), key=lambda flow: -flow.packet_count)
@@ -171,7 +184,12 @@ def _analyze(path: str, limit: int, json_path: str | None, html_path: str | None
             status = 1
         else:
             print(f"\nReport saved: {safe_text(target)}")
-    return status
+    return status or (3 if failed else 0)
+
+
+def _at_least(severity: Severity, minimum: str) -> bool:
+    order = list(Severity)
+    return order.index(severity) >= order.index(Severity(minimum))
 
 
 def _flow_row(flow: Connection) -> dict[str, object]:

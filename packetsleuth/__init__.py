@@ -1,7 +1,6 @@
 """PacketSleuth — offline network traffic analyzer.
 
-This package is the application core. Phase 14 saves the results as JSON or
-HTML reports.
+This package is the application core. Phase 15 adds host sweep and beacon rules.
 """
 
 __app_name__ = "PacketSleuth"

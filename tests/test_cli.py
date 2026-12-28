@@ -102,3 +102,17 @@ def test_no_command_prints_help(capsys: pytest.CaptureFixture[str]) -> None:
 def test_capture_text_cannot_send_terminal_escapes() -> None:
     assert safe_text("a\x1b[2J\nb\u202e") == "a\\x1b[2J\\nb\\u202e"
     assert safe_text("örnek.example") == "örnek.example"
+
+
+@pytest.mark.parametrize(("minimum", "status"), [("low", 3), ("medium", 3), ("high", 0)])
+def test_fail_on_sets_the_exit_status(tmp_path: Path, minimum: str, status: int) -> None:
+    path = tmp_path / "scan.pcap"
+    packets = [
+        Ether() / IP(src="192.0.2.10", dst="192.0.2.20") / TCP(sport=40000, dport=1000 + n, flags="S")
+        for n in range(20)
+    ]
+    for index, packet in enumerate(packets):
+        packet.time = 1_700_000_000.0 + index
+    wrpcap(str(path), packets)
+
+    assert main(["analyze", str(path), "--fail-on", minimum, "--quiet"]) == status

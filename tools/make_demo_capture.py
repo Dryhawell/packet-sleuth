@@ -1,4 +1,4 @@
-"""Write a small synthetic capture that triggers both detection rules.
+"""Write a small synthetic capture that triggers two of the detection rules.
 
 Run from the project directory: ``python tools/make_demo_capture.py``.
 Nothing is sent on the network. All addresses are documentation addresses.

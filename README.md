@@ -4,7 +4,7 @@ PacketSleuth is an offline, defensive network traffic analyzer. It will read PCA
 
 This repository is an educational Blue Team project. It analyzes captures you already have. It does not capture live traffic, decrypt TLS, upload packets, or contact external reputation services.
 
-**Current phase: 14 — JSON and HTML reports.** The `analyze` command reads a capture, summarizes traffic and DNS, groups flows, and counts plaintext HTTP fields plus visible TLS records. Two detection rules raise alerts. Alerts are listed by severity with an explained risk score. The results can be saved as a JSON or HTML report.
+**Current phase: 15 — more detection rules.** The `analyze` command reads a capture, summarizes traffic and DNS, groups flows, and counts plaintext HTTP fields plus visible TLS records. Four detection rules raise alerts. Alerts are listed by severity with an explained risk score. The results can be saved as a JSON or HTML report.
 
 ## Demo
 
@@ -184,16 +184,20 @@ python main.py analyze data/samples/sample.pcap --limit 5 --quiet
 
 No recorded capture is included; use your own file, or create the synthetic one shown under [Demo](#demo). The summary goes to standard output. Log messages go to standard error and `logs/packetsleuth.log`. `--limit` sets the rows in each ranking (10 by default), `--quiet` logs only warnings and errors, and `--verbose` adds debug messages.
 
-The exit status is `0` on success, `1` when the capture cannot be opened, and `2` for invalid arguments. If reading stops partway, the packets read so far are summarized and the problem is listed under "Reading issues". Control characters in names taken from the capture are escaped before printing.
+The exit status is `0` on success, `1` when the capture cannot be opened, `2` for invalid arguments, and `3` when `--fail-on` matches an alert. If reading stops partway, the packets read so far are summarized and the problem is listed under "Reading issues". Control characters in names taken from the capture are escaped before printing.
 
 ## Detection rules
 
 | Rule | Severity | Raised when |
 |---|---|---|
 | `PS-SCAN-001` | medium | One source sends TCP SYN (without ACK) to 20 or more ports on one host within 60 seconds |
+| `PS-SCAN-002` | medium | One source sends TCP SYN to the same port on 20 or more hosts within 60 seconds. Ports 80 and 443 on public addresses are ignored |
+| `PS-BEACON-001` | low | One source opens at least 6 connections to the same service, at least 5 seconds apart, with 80% of intervals within 10% of the median |
 | `PS-DNS-001` | low | One client receives at least 10 NXDOMAIN answers and they are half or more of its DNS responses |
 
-The limits are starting points, not measured baselines. Approved scanners and monitoring tools can trigger the first rule; a wrong DNS search suffix or a broken application can trigger the second. A slow scan, or one spread over many hosts, is not detected. Packets without a timestamp are ignored by both rules.
+The limits are starting points, not measured baselines. Approved scanners and monitoring tools can trigger the first rule; a wrong DNS search suffix or a broken application can trigger the NXDOMAIN rule; update checks and monitoring can trigger the beacon rule. A slow scan is not detected, and neither is a beacon with large random delays. Packets without a timestamp are ignored by every rule.
+
+In a script or CI job, `--fail-on medium` makes the command exit with status `3` when an alert of that severity or higher is raised.
 
 ## Risk score
 
