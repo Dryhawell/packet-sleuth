@@ -9,8 +9,9 @@ from __future__ import annotations
 from collections import Counter
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
-from datetime import timedelta
+from datetime import datetime, timedelta
 from statistics import median
+from typing import NamedTuple
 
 from packetsleuth.analysis import AddressClass, classify_ip
 from packetsleuth.models import Alert, Packet, Protocol, Severity, TcpFlag
@@ -41,18 +42,80 @@ class DetectionThresholds:
     beacon_regular_share: float = 0.8
 
 
+class _Attempt(NamedTuple):
+    """The fields of a TCP SYN that the connection rules read."""
+
+    packet_number: int
+    timestamp: datetime
+    source_ip: str
+    destination_ip: str
+    source_port: int | None
+    destination_port: int
+
+
+class _Missing(NamedTuple):
+    """The fields of an NXDOMAIN response that the DNS rule reads."""
+
+    packet_number: int
+    timestamp: datetime
+    dns_query: str | None
+
+
+class Detector:
+    """Run every rule over packets that arrive one at a time.
+
+    Only TCP SYN and NXDOMAIN records are kept, so memory grows with the
+    number of those and not with the size of the capture.
+    """
+
+    def __init__(self, thresholds: DetectionThresholds = DetectionThresholds()) -> None:
+        self.thresholds = thresholds
+        self.attempts: list[_Attempt] = []
+        self.responses: Counter[str] = Counter()
+        self.missing: dict[str, list[_Missing]] = {}
+
+    def add(self, packet: Packet) -> None:
+        """Keep what the rules need from one packet."""
+        if packet.timestamp is None or packet.destination_ip is None:
+            return
+        if _is_attempt(packet):
+            self.attempts.append(
+                _Attempt(
+                    packet.packet_number,
+                    packet.timestamp,
+                    packet.source_ip,
+                    packet.destination_ip,
+                    packet.source_port,
+                    packet.destination_port,
+                )
+            )
+        if packet.dns_rcode is not None:
+            self.responses[packet.destination_ip] += 1
+            if packet.dns_rcode == "NXDOMAIN":
+                self.missing.setdefault(packet.destination_ip, []).append(
+                    _Missing(packet.packet_number, packet.timestamp, packet.dns_query)
+                )
+
+    def result(self) -> tuple[Alert, ...]:
+        """Return the alerts in time order."""
+        alerts = (
+            _port_scans(self.attempts, self.thresholds)
+            + _host_sweeps(self.attempts, self.thresholds)
+            + _beacons(self.attempts, self.thresholds)
+            + _nxdomain(self.responses, self.missing, self.thresholds)
+        )
+        return tuple(sorted(alerts, key=lambda alert: (alert.timestamp, alert.alert_id)))
+
+
 def detect(
     packets: Sequence[Packet],
     thresholds: DetectionThresholds = DetectionThresholds(),
 ) -> tuple[Alert, ...]:
     """Run every rule and return the alerts in time order."""
-    alerts = (
-        detect_port_scans(packets, thresholds)
-        + detect_host_sweeps(packets, thresholds)
-        + detect_beacons(packets, thresholds)
-        + detect_nxdomain(packets, thresholds)
-    )
-    return tuple(sorted(alerts, key=lambda alert: (alert.timestamp, alert.alert_id)))
+    detector = Detector(thresholds)
+    for packet in packets:
+        detector.add(packet)
+    return detector.result()
 
 
 def detect_port_scans(
@@ -65,8 +128,15 @@ def detect_port_scans(
     established connection are ignored. One alert is raised per source and
     destination pair, for the window with the most distinct ports.
     """
+    return _port_scans(_connection_attempts(packets), thresholds)
+
+
+def _port_scans(
+    attempts_seen: Sequence[_Attempt],
+    thresholds: DetectionThresholds,
+) -> tuple[Alert, ...]:
     attempts: dict[tuple[str, str], list[Packet]] = {}
-    for packet in _connection_attempts(packets):
+    for packet in attempts_seen:
         attempts.setdefault((packet.source_ip, packet.destination_ip), []).append(packet)
 
     window = timedelta(seconds=thresholds.scan_window_seconds)
@@ -116,8 +186,15 @@ def detect_host_sweeps(
     Web ports on public addresses are ignored, because ordinary browsing
     opens connections to many servers.
     """
+    return _host_sweeps(_connection_attempts(packets), thresholds)
+
+
+def _host_sweeps(
+    attempts_seen: Sequence[_Attempt],
+    thresholds: DetectionThresholds,
+) -> tuple[Alert, ...]:
     attempts: dict[tuple[str, int], list[Packet]] = {}
-    for packet in _connection_attempts(packets):
+    for packet in attempts_seen:
         port = packet.destination_port
         if port in _WEB_PORTS and classify_ip(packet.destination_ip) is AddressClass.PUBLIC:
             continue
@@ -167,8 +244,15 @@ def detect_beacons(
     Most intervals must be close to the median. Short intervals are ignored
     so that SYN retries and bursts do not count as a schedule.
     """
+    return _beacons(_connection_attempts(packets), thresholds)
+
+
+def _beacons(
+    attempts_seen: Sequence[_Attempt],
+    thresholds: DetectionThresholds,
+) -> tuple[Alert, ...]:
     attempts: dict[tuple[str, str, int], dict[int, Packet]] = {}
-    for packet in _connection_attempts(packets):
+    for packet in attempts_seen:
         key = (packet.source_ip, packet.destination_ip, packet.destination_port)
         # A repeated source port is a retry of the same connection.
         ports = attempts.setdefault(key, {})
@@ -227,16 +311,21 @@ def detect_nxdomain(
     The client is the destination of the response. Both the count and the
     ratio must reach their limits, so a few typing mistakes stay quiet.
     """
-    responses: dict[str, list[Packet]] = {}
+    detector = Detector(thresholds)
     for packet in packets:
-        if packet.dns_rcode is None or packet.destination_ip is None or packet.timestamp is None:
-            continue
-        responses.setdefault(packet.destination_ip, []).append(packet)
+        detector.add(packet)
+    return _nxdomain(detector.responses, detector.missing, thresholds)
 
+
+def _nxdomain(
+    responses: Counter[str],
+    missing_by_client: dict[str, list[_Missing]],
+    thresholds: DetectionThresholds,
+) -> tuple[Alert, ...]:
     alerts: list[Alert] = []
-    for client, items in sorted(responses.items()):
-        missing = [item for item in items if item.dns_rcode == "NXDOMAIN"]
-        ratio = len(missing) / len(items)
+    for client, missing in sorted(missing_by_client.items()):
+        total = responses[client]
+        ratio = len(missing) / total
         if len(missing) < thresholds.nxdomain_responses or ratio < thresholds.nxdomain_ratio:
             continue
         missing.sort(key=lambda item: (item.timestamp, item.packet_number))
@@ -250,7 +339,7 @@ def detect_nxdomain(
                 severity=Severity.LOW,
                 description=(
                     f"{client} received {len(missing)} NXDOMAIN answers out of "
-                    f"{len(items)} DNS responses ({ratio:.0%})."
+                    f"{total} DNS responses ({ratio:.0%})."
                 ),
                 recommendation=(
                     "Review the names. A wrong search suffix or a broken application "
@@ -260,7 +349,7 @@ def detect_nxdomain(
                 affected_protocol=Protocol.DNS,
                 evidence={
                     "nxdomain_responses": len(missing),
-                    "dns_responses": len(items),
+                    "dns_responses": total,
                     "distinct_names": len(names),
                     "first_names": names[:EVIDENCE_ITEMS],
                 },
@@ -270,18 +359,23 @@ def detect_nxdomain(
     return tuple(alerts)
 
 
+def _is_attempt(packet: Packet) -> bool:
+    """Return whether this is a TCP SYN without ACK with both ends known."""
+    return (
+        packet.source_ip is not None
+        and packet.destination_port is not None
+        and packet.tcp_flags is not None
+        and TcpFlag.SYN in packet.tcp_flags
+        and TcpFlag.ACK not in packet.tcp_flags
+    )
+
+
 def _connection_attempts(packets: Sequence[Packet]) -> list[Packet]:
     """Return timestamped TCP SYN packets without ACK."""
     return [
         packet
         for packet in packets
-        if packet.timestamp is not None
-        and packet.source_ip is not None
-        and packet.destination_ip is not None
-        and packet.destination_port is not None
-        and packet.tcp_flags is not None
-        and TcpFlag.SYN in packet.tcp_flags
-        and TcpFlag.ACK not in packet.tcp_flags
+        if packet.timestamp is not None and packet.destination_ip is not None and _is_attempt(packet)
     ]
 
 
