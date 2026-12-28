@@ -14,19 +14,19 @@ from dataclasses import replace
 
 from packetsleuth import __app_name__, __version__
 from packetsleuth.analysis import (
+    ConnectionAccumulator,
     ConnectionAnalysis,
+    DnsAccumulator,
     DnsAnalysis,
+    HttpTlsAccumulator,
     HttpTlsAnalysis,
+    IpAccumulator,
     IpAnalysis,
+    TrafficAccumulator,
     TrafficStatistics,
-    analyze_connections,
-    analyze_dns,
-    analyze_http_tls,
-    analyze_ips,
-    analyze_traffic,
 )
 from packetsleuth.capture import CaptureReader, FileValidationError, PcapReadError
-from packetsleuth.detection import detect, prioritize, score_alerts
+from packetsleuth.detection import Detector, prioritize, score_alerts
 from packetsleuth.models import Alert, Connection, Severity
 from packetsleuth.parsers import parse_frames
 from packetsleuth.reporting import build_report, render_html, render_json, write_report
@@ -115,9 +115,19 @@ def _analyze(
     html_path: str | None,
     fail_on: str | None,
 ) -> int:
+    traffic_totals = TrafficAccumulator(limit)
+    ip_totals = IpAccumulator()
+    connection_totals = ConnectionAccumulator(keep_packet_numbers=False)
+    dns_totals = DnsAccumulator(limit)
+    http_tls_totals = HttpTlsAccumulator(limit)
+    detector = Detector()
+    consumers = (traffic_totals, ip_totals, connection_totals, dns_totals, http_tls_totals, detector)
     try:
+        # One pass: no packet is kept after every consumer has read it.
         with CaptureReader(path) as capture:
-            packets = list(parse_frames(capture))
+            for packet in parse_frames(capture):
+                for consumer in consumers:
+                    consumer.add(packet)
     except (FileValidationError, PcapReadError) as exc:
         print(f"error: {safe_text(exc)}", file=sys.stderr)
         return 1
@@ -129,19 +139,19 @@ def _analyze(
         hidden = len(capture.issues) - limit
         if hidden > 0:
             print(f"  ... and {hidden} more")
-    traffic = analyze_traffic(packets, limit=limit)
-    ips = analyze_ips(packets)
-    connections = analyze_connections(packets)
-    dns = analyze_dns(packets, limit=limit)
-    http_tls = analyze_http_tls(packets, limit=limit)
-    alerts = prioritize(detect(packets))
+    traffic = traffic_totals.result()
+    ips = ip_totals.result()
+    connections = connection_totals.result()
+    dns = dns_totals.result()
+    http_tls = http_tls_totals.result()
+    alerts = prioritize(detector.result())
     _print_traffic(traffic)
     _print_ips(ips)
     _print_connections(connections, limit)
     _print_dns(dns)
     _print_http_tls(http_tls)
     _print_alerts(alerts)
-    logger.info("Analyzed %d packets", len(packets))
+    logger.info("Analyzed %d packets", traffic.packet_count)
     failed = fail_on is not None and any(_at_least(alert.severity, fail_on) for alert in alerts)
     if json_path is None and html_path is None:
         return 3 if failed else 0
